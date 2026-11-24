@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
   <PropertyGroup>
     <RootNamespace>ShopFloorQc.Gateway</RootNamespace>
+    <!-- dotnet user-secrets (Development only) for ConnectionStrings:ShopFloorQc -->
+    <UserSecretsId>shopfloorqc-gateway</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="FluentModbus" />
@@ -10,9 +12,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ShopFloorQc.Spc\ShopFloorQc.Spc.csproj" />
+    <ProjectReference Include="..\ShopFloorQc.Storage\ShopFloorQc.Storage.csproj" />
+    <ProjectReference Include="..\ShopFloorQc.Storage.Postgres\ShopFloorQc.Storage.Postgres.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ShopFloorQc.Gateway.IntegrationTests" />
     <InternalsVisibleTo Include="ShopFloorQc.Gateway.Tests" />
+    <InternalsVisibleTo Include="ShopFloorQc.Storage.Tests" />
   </ItemGroup>
 </Project>

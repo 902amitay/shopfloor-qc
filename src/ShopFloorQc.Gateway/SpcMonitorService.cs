@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ShopFloorQc.Spc;
+using ShopFloorQc.Storage;
 
 namespace ShopFloorQc.Gateway;
 
@@ -15,7 +16,8 @@ namespace ShopFloorQc.Gateway;
 /// limits, using the most recent post-baseline readings. The tested point never influences its own limits,
 /// so outliers and sustained shifts cannot mask themselves.</item>
 /// </list>
-/// MVP skeleton: violations are logged; alerting/persistence and re-baselining come in later milestones.
+/// Violations are logged. When a store is configured, measurements, violations and frozen limits are also queued
+/// for <see cref="PersistenceService"/> (non-blocking). Alerting and re-baselining come in later milestones.
 /// </summary>
 public sealed partial class SpcMonitorService : BackgroundService
 {
@@ -24,11 +26,19 @@ public sealed partial class SpcMonitorService : BackgroundService
     private readonly MeasurementChannel _channel;
     private readonly int _baselineSize;
     private readonly ILogger<SpcMonitorService> _logger;
+    private readonly PersistenceBuffer? _persistence;
     private readonly Dictionary<(string Device, string Characteristic), CharacteristicState> _states = new();
 
     /// <summary>Create the service.</summary>
     public SpcMonitorService(MeasurementChannel channel, IOptions<GatewayOptions> options, ILogger<SpcMonitorService> logger)
+        : this(channel, options, logger, null)
     {
+    }
+
+    /// <summary>Create the service; <paramref name="persistence"/> is null when no store is configured.</summary>
+    public SpcMonitorService(MeasurementChannel channel, IOptions<GatewayOptions> options, ILogger<SpcMonitorService> logger, PersistenceBuffer? persistence)
+    {
+        _persistence = persistence;
         ArgumentNullException.ThrowIfNull(options);
         _channel = channel;
         _baselineSize = options.Value.SpcBaselineSize;
@@ -68,6 +78,7 @@ public sealed partial class SpcMonitorService : BackgroundService
         }
 
         var sequence = state.Count++;
+        _persistence?.Enqueue(new MeasurementRecord(m.Device, m.Characteristic, m.Value, m.Timestamp));
         if (state.Limits is null)
         {
             state.Baseline.Add(m.Value);
@@ -78,6 +89,7 @@ public sealed partial class SpcMonitorService : BackgroundService
                 {
                     state.Limits = limits;
                     state.Baseline.Clear();
+                    _persistence?.Enqueue(new LimitsRecord(m.Device, m.Characteristic, limits.Center, limits.Sigma, limits.Ucl, limits.Lcl, limits.MrUcl, _baselineSize, m.Timestamp));
                     LogBaseline(_logger, m.Device, m.Characteristic, limits.Center, limits.Sigma);
                 }
                 else
@@ -97,10 +109,16 @@ public sealed partial class SpcMonitorService : BackgroundService
 
         var points = state.Recent.ToArray();
         var last = points.Length - 1;
-        return WesternElectricRules.Evaluate(points, state.Limits.Center, state.Limits.Sigma)
+        var violations = WesternElectricRules.Evaluate(points, state.Limits.Center, state.Limits.Sigma)
             .Where(v => v.Index == last)
             .Select(v => v with { Index = sequence })
             .ToList();
+        foreach (var v in violations)
+        {
+            _persistence?.Enqueue(new ViolationRecord(m.Device, m.Characteristic, (int)v.Rule, m.Value, m.Timestamp));
+        }
+
+        return violations;
     }
 
     /// <summary>Frozen limits for a characteristic, or null while the baseline is still being collected.</summary>
