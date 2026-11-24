@@ -30,9 +30,9 @@ gateway has not frozen a baseline yet, not a Phase II test.
 | Key | Default | Meaning |
 |---|---|---|
 | `Urls` | `http://127.0.0.1:5080` | Listen address. Loopback by default; the API has no authentication yet (M5 #20) |
-| `AllowedHosts` | `localhost;127.0.0.1` | Host header filter |
+| `AllowedHosts` | `localhost;127.0.0.1;[::1]` | Host header filter |
 | `Api:BaselineSize` | 25 | Points used for provisional limits (match the gateway's `SpcBaselineSize`) |
-| `Api:AllowRemoteAccess` | false | Start-up fails when `Urls` is not loopback or `AllowedHosts` is not loopback-only (e.g. `*`, `0.0.0.0`, `+`), unless this is true. Set it only on a trusted network until authentication lands |
+| `Api:AllowRemoteAccess` | false | Unless this is true: (1) start-up fails when `Urls`, any `Kestrel:Endpoints:*:Url` (appsettings, env such as `Kestrel__Endpoints__Http__Url`, or command line such as `--Kestrel:Endpoints:Http:Url`) is not loopback (a hostname other than `localhost` counts as all interfaces), when `HTTP_PORTS`/`HTTPS_PORTS` is set, or when `AllowedHosts` is missing or not loopback-only (e.g. `*`, `0.0.0.0`, `+`); (2) after the server starts, the addresses it actually bound are checked and any non-loopback address stops the host with exit code 3; requests are aborted until that check has passed. Set it only on a trusted network until authentication lands |
 | `Api:ExposeOpenApi` | false (true in `appsettings.Development.json`) | Serve `/openapi/v1.json` |
 
 ```bash
