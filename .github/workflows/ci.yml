@@ -163,8 +163,11 @@ jobs:
           # Published ports must be loopback-only; postgres and simulator must not be published at all.
           docker compose port api 8080 | grep -Eq '^127\.0\.0\.1:5080$'
           docker compose port dashboard 8080 | grep -Eq '^127\.0\.0\.1:5173$'
-          if docker compose port postgres 5432 2>/dev/null | grep -q .; then echo "::error::postgres published"; exit 1; fi
-          if docker compose port simulator 5020 2>/dev/null | grep -q .; then echo "::error::simulator published"; exit 1; fi
+          for svc in postgres simulator gateway; do
+            bindings="$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$(docker compose ps -q "$svc")")"
+            echo "$svc port bindings: $bindings"
+            case "$bindings" in "{}"|"null") ;; *) echo "::error::$svc publishes ports"; exit 1;; esac
+          done
           ss -ltn | grep -E ':(5080|5173) ' | tee ports.txt
           if grep -Ev '127\.0\.0\.1:(5080|5173) ' ports.txt | grep -q .; then echo "::error::non-loopback listener"; exit 1; fi
           # End to end: simulator -> gateway -> PostgreSQL -> API.

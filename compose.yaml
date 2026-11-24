@@ -59,7 +59,7 @@ services:
       Urls: "http://+:8080"
       # Inside the container the API must listen on all interfaces; the host only publishes it on 127.0.0.1.
       Api__AllowRemoteAccess: "true"
-      AllowedHosts: "localhost;127.0.0.1;api"
+      AllowedHosts: "localhost;127.0.0.1;[::1];api"
       Storage__Provider: Postgres
       Storage__MigrateOnStartup: "true"
       ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
