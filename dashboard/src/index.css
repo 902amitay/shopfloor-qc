@@ -11,3 +11,4 @@ th, td { padding: 8px 12px; border-bottom: 1px solid #e3e7ee; text-align: left; 
 .status-marginal { color: #9a6700; font-weight: 600; }
 .status-incapable { color: #cf222e; font-weight: 600; }
 .note { color: #57606a; font-size: 0.9em; }
+.status-insufficient-data { color: #57606a; font-style: italic; }

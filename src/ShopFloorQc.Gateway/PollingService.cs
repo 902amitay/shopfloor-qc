@@ -36,9 +36,15 @@ public sealed partial class PollingService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         LogStarting(_logger, _options.Devices.Count);
-        var readers = _options.Devices.Select(_readerFactory.Create).ToList();
+        var readers = new List<IRegisterReader>(_options.Devices.Count);
         try
         {
+            // Created inside the try so readers built before a factory failure are still disposed.
+            foreach (var device in _options.Devices)
+            {
+                readers.Add(_readerFactory.Create(device));
+            }
+
             var tasks = _options.Devices.Select((device, i) =>
             {
                 var poller = new DevicePoller(device, readers[i], _channel.Writer, _time, _loggerFactory.CreateLogger($"{typeof(DevicePoller).FullName}.{device.Name}"));

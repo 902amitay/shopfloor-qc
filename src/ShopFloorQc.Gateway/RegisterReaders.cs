@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using FluentModbus;
 
 namespace ShopFloorQc.Gateway;
@@ -17,41 +18,111 @@ public interface IRegisterReaderFactory
     IRegisterReader Create(DeviceOptions device);
 }
 
-/// <summary>FluentModbus-based Modbus TCP reader with lazy (re)connect.</summary>
+/// <summary>
+/// FluentModbus-based Modbus TCP reader. Connects asynchronously (DNS + TCP, all resolved addresses tried,
+/// bounded by <see cref="DeviceOptions.TimeoutMs"/>), applies the same timeout to each read, and drops the
+/// connection after any failure so the next call reconnects cleanly.
+/// </summary>
 public sealed class FluentModbusRegisterReader : IRegisterReader
 {
     private readonly DeviceOptions _device;
-    private readonly ModbusTcpClient _client = new() { ConnectTimeout = 2000, ReadTimeout = 2000, WriteTimeout = 2000 };
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolve;
+    private readonly ModbusTcpClient _client = new();
+    private TcpClient? _tcp;
 
     /// <summary>Create a reader for a device.</summary>
-    public FluentModbusRegisterReader(DeviceOptions device) => _device = device ?? throw new ArgumentNullException(nameof(device));
+    public FluentModbusRegisterReader(DeviceOptions device)
+        : this(device, Dns.GetHostAddressesAsync)
+    {
+    }
+
+    /// <summary>Create a reader with a custom host resolver (tests).</summary>
+    internal FluentModbusRegisterReader(DeviceOptions device, Func<string, CancellationToken, Task<IPAddress[]>> resolve)
+    {
+        _device = device ?? throw new ArgumentNullException(nameof(device));
+        _resolve = resolve ?? throw new ArgumentNullException(nameof(resolve));
+    }
 
     /// <inheritdoc />
     public async Task<short[]> ReadHoldingRegistersAsync(CancellationToken cancellationToken)
     {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_device.TimeoutMs);
         try
         {
-            if (!_client.IsConnected)
+            if (_tcp is null || !_client.IsConnected)
             {
-                var addresses = await Dns.GetHostAddressesAsync(_device.Host, cancellationToken).ConfigureAwait(false);
-                _client.Connect(new IPEndPoint(addresses[0], _device.Port));
+                await ConnectAsync(timeout.Token).ConfigureAwait(false);
             }
 
             var data = await _client
-                .ReadHoldingRegistersAsync<short>(_device.UnitId, _device.StartAddress, _device.RegisterCount, cancellationToken)
+                .ReadHoldingRegistersAsync<short>(_device.UnitId, _device.StartAddress, _device.RegisterCount, timeout.Token)
                 .ConfigureAwait(false);
             return data.ToArray();
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            CloseConnection();
+            throw new TimeoutException($"Device '{_device.Name}' ({_device.Host}:{_device.Port}) did not respond within {_device.TimeoutMs} ms.");
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Force a clean reconnect on the next attempt.
-            _client.Disconnect();
+            CloseConnection();
             throw;
         }
     }
 
     /// <inheritdoc />
-    public void Dispose() => _client.Dispose();
+    public void Dispose()
+    {
+        CloseConnection();
+        _client.Dispose();
+    }
+
+    private async Task ConnectAsync(CancellationToken cancellationToken)
+    {
+        CloseConnection();
+        var addresses = await _resolve(_device.Host, cancellationToken).ConfigureAwait(false);
+        if (addresses is null || addresses.Length == 0)
+        {
+            throw new IOException($"Host '{_device.Host}' for device '{_device.Name}' did not resolve to any address.");
+        }
+
+        var tcp = new TcpClient { NoDelay = true };
+        try
+        {
+            await tcp.ConnectAsync(addresses, _device.Port, cancellationToken).ConfigureAwait(false);
+            tcp.ReceiveTimeout = _device.TimeoutMs;
+            tcp.SendTimeout = _device.TimeoutMs;
+            _client.Initialize(tcp, ModbusEndianness.LittleEndian);
+            _tcp = tcp;
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
+    }
+
+    private void CloseConnection()
+    {
+        if (_tcp is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _client.Disconnect();
+        }
+        catch (ObjectDisposedException)
+        {
+            // already closed
+        }
+
+        _tcp.Dispose();
+        _tcp = null;
+    }
 }
 
 /// <summary>Default factory producing <see cref="FluentModbusRegisterReader"/> instances.</summary>

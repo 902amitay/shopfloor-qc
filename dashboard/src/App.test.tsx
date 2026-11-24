@@ -17,4 +17,13 @@ describe('App', () => {
     expect(html).toContain('Shaft diameter (mm)')
     expect(html).toContain('Torque (Nm)')
   })
+
+  it('renders a zero-variation characteristic without crashing', () => {
+    const html = renderToStaticMarkup(
+      <App characteristics={[{ id: 'stuck:0', name: 'Stuck sensor', lsl: 24, usl: 26, samples: [25, 25, 25, 25] }]} />,
+    )
+    expect(html).toContain('Stuck sensor')
+    expect(html).toContain('n/a')
+    expect(html).toContain('status-insufficient-data')
+  })
 })

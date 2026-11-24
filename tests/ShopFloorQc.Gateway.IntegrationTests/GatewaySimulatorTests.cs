@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ShopFloorQc.Gateway;
 using ShopFloorQc.ModbusSimulator;
+using System.Net;
 using ShopFloorQc.Spc;
 
 namespace ShopFloorQc.Gateway.IntegrationTests;
@@ -98,7 +99,7 @@ public class GatewaySimulatorTests
         var channel = new MeasurementChannel(100);
         using var reader = new FluentModbusRegisterReader(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
-        var monitor = new SpcMonitorService(channel, Options.Create(new GatewayOptions { SpcWindowSize = 25 }), NullLogger<SpcMonitorService>.Instance);
+        var monitor = new SpcMonitorService(channel, Options.Create(new GatewayOptions { SpcBaselineSize = 20 }), NullLogger<SpcMonitorService>.Instance);
         var generator = new MeasurementGenerator(nominal: 25.0, sigma: 0.05, seed: 7);
 
         using var cts = new CancellationTokenSource(Timeout);
@@ -112,5 +113,60 @@ public class GatewaySimulatorTests
         }
 
         Assert.Contains(violations, v => v.Rule == WesternElectricRule.Rule1BeyondThreeSigma && v.Index == 20);
+    }
+
+    [Fact]
+    public async Task EndToEnd_SustainedShiftAfterBaseline_IsFlaggedOnEveryReading()
+    {
+        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        var device = DeviceFor(sim, "mill-02", registers: 1);
+        var channel = new MeasurementChannel(100);
+        using var reader = new FluentModbusRegisterReader(device);
+        var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
+        var monitor = new SpcMonitorService(channel, Options.Create(new GatewayOptions { SpcBaselineSize = 10 }), NullLogger<SpcMonitorService>.Instance);
+        var generator = new MeasurementGenerator(nominal: 25.0, sigma: 0.05, seed: 11);
+
+        using var cts = new CancellationTokenSource(Timeout);
+        var flagged = new List<int>();
+        for (var i = 0; i < 25; i++)
+        {
+            if (i == 10)
+            {
+                generator.Shift = 1.0; // 20 sigma shift that persists
+            }
+
+            sim.SetValue(0, generator.Next());
+            await poller.PollOnceAsync(cts.Token);
+            var m = await channel.Reader.ReadAsync(cts.Token);
+            flagged.AddRange(monitor.Process(m).Where(v => v.Rule == WesternElectricRule.Rule1BeyondThreeSigma).Select(_ => i));
+        }
+
+        Assert.Equal(Enumerable.Range(10, 15), flagged);
+    }
+
+    [Fact]
+    public async Task Reader_ReconnectsWhenDeviceComesBack()
+    {
+        var port = SimulatedDevice.GetFreeTcpPort();
+        var device = new DeviceOptions { Name = "late", Host = "127.0.0.1", Port = port, RegisterCount = 1, TimeoutMs = 1000 };
+        using var reader = new FluentModbusRegisterReader(device);
+        using var cts = new CancellationTokenSource(Timeout);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => reader.ReadHoldingRegistersAsync(cts.Token));
+
+        using var sim = new SimulatedDevice(new IPEndPoint(IPAddress.Loopback, port));
+        sim.SetValue(0, 12.34);
+        var raw = await reader.ReadHoldingRegistersAsync(cts.Token);
+        Assert.Equal(new short[] { 1234 }, raw);
+    }
+
+    [Fact]
+    public async Task Reader_HostWithNoAddresses_ThrowsDescriptiveError()
+    {
+        var device = new DeviceOptions { Name = "ghost", Host = "nowhere.invalid", Port = 502 };
+        using var reader = new FluentModbusRegisterReader(device, (_, _) => Task.FromResult(Array.Empty<IPAddress>()));
+
+        var ex = await Assert.ThrowsAsync<IOException>(() => reader.ReadHoldingRegistersAsync(CancellationToken.None));
+        Assert.Contains("did not resolve to any address", ex.Message, StringComparison.Ordinal);
     }
 }

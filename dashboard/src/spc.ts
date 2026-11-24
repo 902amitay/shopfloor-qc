@@ -33,3 +33,14 @@ export function capabilityStatus(cpk: number): CapabilityStatus {
   if (cpk >= 1.0) return 'marginal'
   return 'incapable'
 }
+
+/**
+ * Like {@link capability} but returns null instead of throwing when Cp/Cpk is undefined:
+ * fewer than two samples, or zero variation (sigma = 0), e.g. a stuck sensor.
+ */
+export function tryCapability(values: readonly number[], lsl: number, usl: number): Capability | null {
+  if (values.length < 2 || !(usl > lsl)) return null
+  const s = sampleStdDev(values)
+  if (!(s > 0) || !Number.isFinite(s)) return null
+  return capability(values, lsl, usl)
+}

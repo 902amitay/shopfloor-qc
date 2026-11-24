@@ -15,9 +15,12 @@ public sealed class GatewayOptions
     [Range(1, 1_000_000)]
     public int ChannelCapacity { get; set; } = 10_000;
 
-    /// <summary>Rolling window size used by the SPC monitor per register.</summary>
+    /// <summary>
+    /// Number of initial in-control readings per register used to establish frozen individuals-chart
+    /// limits (center and MR-bar sigma). Readings after the baseline are tested against those limits.
+    /// </summary>
     [Range(8, 10_000)]
-    public int SpcWindowSize { get; set; } = 25;
+    public int SpcBaselineSize { get; set; } = 25;
 }
 
 /// <summary>One Modbus TCP device (slave) to poll.</summary>
@@ -49,6 +52,10 @@ public sealed class DeviceOptions
 
     /// <summary>Engineering value = raw * Scale.</summary>
     public double Scale { get; set; } = 0.01;
+
+    /// <summary>Connect and read timeout in milliseconds.</summary>
+    [Range(100, 60_000)]
+    public int TimeoutMs { get; set; } = 2000;
 
     /// <summary>Polling interval in milliseconds.</summary>
     [Range(10, 3_600_000)]
