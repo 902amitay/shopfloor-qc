@@ -1,0 +1,51 @@
+# MVP Roadmap (6-7 weeks)
+
+Week numbers are relative to the start of the MVP. Each milestone maps to a GitHub milestone; bullet items map to issues.
+
+| # | Milestone | Weeks | Exit criteria |
+|---|---|---|---|
+| M1 | Gateway | 1-2 | Multi-device polling against the simulator is stable for 1 h in CI soak; reconnect/backoff covered by tests |
+| M2 | SPC + persistence | 2-3 | X-bar/R, X-bar/S, I-MR, Cp/Cpk/Pp/Ppk with reference-data tests; configurable rule sets; measurements, limits and violations persisted with EF Core (SQL Server or PostgreSQL) |
+| M3 | Web API + dashboard | 3-5 | ASP.NET Core Web API over the database; richer React dashboard (history, filters, drill-down) with live updates; docker-compose dev stack |
+| M4 | Alerts | 5-6 | Rule violations become alerts with acknowledge flow and a pluggable notifier |
+| M5 | Hardening | 6-7 | AuthN/Z on the API, threat model reviewed, load test, production Docker images, docs and release checklist |
+
+## Issue plan
+
+### M1 - Gateway
+- [ ] Per-device register maps (address, data type int16/uint16/float32, scale, characteristic name)
+- [ ] Support input registers (FC04) in addition to holding registers (FC03)
+- [ ] Reconnect and backoff tests with a simulator that drops connections
+- [ ] Health checks and metrics (poll latency, error counts, channel depth)
+- [ ] Simulator scenarios: drift, shift, noise bursts, disconnects
+- [ ] Skip unchanged/stale readings when polling faster than the device updates (avoids zero moving ranges deflating baseline sigma)
+
+### M2 - SPC + persistence
+- [ ] X-bar/S and I-MR charts
+- [ ] Pp/Ppk (overall sigma) next to Cp/Cpk (within sigma)
+- [ ] Validate calculations against published reference datasets
+- [ ] Configurable rule sets (Western Electric / Nelson), per characteristic
+- [ ] EF Core persistence of measurements, frozen limits and violations (SQL Server or PostgreSQL provider, migrations, Testcontainers integration tests)
+- [ ] Baseline management: persist frozen limits, manual re-baseline, limit history
+
+### M3 - Web API + dashboard
+- [ ] ASP.NET Core Web API (characteristics, limits, measurements, violations; OpenAPI) + SignalR live stream
+- [ ] Control chart component (X-bar/R) with rule-violation markers
+- [ ] Capability table from live data
+- [ ] Device status view
+- [ ] Richer dashboard: control-chart history with time-range and device/line filters, drill-down to readings
+- [ ] Dashboard violations panel with live updates
+- [ ] docker-compose dev stack (simulator, gateway, Web API, database, dashboard)
+
+### M4 - Alerts
+- [ ] Alert model (rule, characteristic, severity, ack state)
+- [ ] Alert list and acknowledge flow in the dashboard
+- [ ] Pluggable notifier interface (webhook first)
+- [ ] De-duplication and rate limiting of alerts
+
+### M5 - Hardening
+- [ ] Authentication and role-based authorization for API and dashboard
+- [ ] Security headers (CSP, HSTS), CORS allow-list
+- [ ] Input plausibility checks for Modbus values
+- [ ] Load test: 50 devices x 10 registers at 1 Hz
+- [ ] Production Docker images (non-root, pinned base images) and deployment docs; release checklist (requires owner approval)
