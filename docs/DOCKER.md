@@ -65,8 +65,10 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
 - The API's start-up guard refuses non-loopback listen URLs unless `Api:AllowRemoteAccess=true`. Only the compose
   file sets it (`Api__AllowRemoteAccess=true`), because inside a container the API has to listen on all
   interfaces (`Urls=http://+:8080`) for the published port to reach it. `AllowedHosts` stays an explicit list
-  (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The API requires bearer tokens (#20) but has no TLS
-  or rate limiting yet (#41): do not change the published address to `0.0.0.0` or put the stack on a shared network.
+  (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The API requires bearer tokens (#20) and rate limits
+  per client (#41), but has no TLS: do not change the published address to `0.0.0.0` or put the stack on a shared
+  network. Inside compose all anonymous requests from the host arrive from the Docker gateway address and share one
+  rate-limit budget; authenticated users each have their own.
 - The simulator binds 127.0.0.1 by default; the compose file passes `--bind 0.0.0.0` because its container is only
   on the internal `plant` network. A non-loopback bind prints a warning.
 - `.dockerignore` keeps `.git`, `.env*`, build outputs, tests and `node_modules` out of the build context.

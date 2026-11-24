@@ -11,6 +11,8 @@ public static class QcEndpoints
     public static IEndpointRouteBuilder MapQcEndpoints(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/v1").WithTags("QC").RequireAuthorization(ApiAuthentication.Policies.Viewer);
+        api.RequireRateLimiting(ApiProtection.RateLimitPolicy); // 429 per client (#41)
+        api.WithRequestTimeout(ApiProtection.TimeoutPolicy);    // 504 and cancelled query on expiry (#41)
 
         api.MapGet("/devices", ListDevices)
             .WithName("ListDevices")

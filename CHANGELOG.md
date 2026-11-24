@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- API rate limiting and request timeouts (#41): sliding window per client (token issuer + subject, else remote IP),
+  429 problem details with `Retry-After`, applied before authorization; per-request timeout (default 10 s) that
+  cancels the request token through the store to the EF Core / Npgsql query, 504 problem details; health endpoints
+  exempt; `Api:RateLimitPermits`, `Api:RateLimitWindowSeconds`, `Api:RequestTimeoutSeconds` (validated at start-up).
 - API authentication (#20, part 1): JWT bearer tokens (`Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.15) with
   `Viewer` (all reads), `QualityEngineer` and `Admin` (reserved) policies and a fallback policy that protects every
   endpoint by default; `/health` and `/health/live` stay anonymous and status-only; 401/403 problem details; OpenAPI

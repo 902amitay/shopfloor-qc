@@ -7,7 +7,7 @@ using ShopFloorQc.Api;
 namespace ShopFloorQc.Storage.Tests;
 
 /// <summary>The real API host configured with Storage:Provider=Postgres.</summary>
-public sealed class PostgresApiFactory(string connectionString, bool migrateOnStartup = false) : WebApplicationFactory<ApiOptions>
+public sealed class PostgresApiFactory(string connectionString, bool migrateOnStartup = false, IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<ApiOptions>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -20,6 +20,10 @@ public sealed class PostgresApiFactory(string connectionString, bool migrateOnSt
         builder.UseSetting("Storage:Provider", "Postgres");
         builder.UseSetting("Storage:MigrateOnStartup", migrateOnStartup ? "true" : "false");
         builder.UseSetting("ConnectionStrings:ShopFloorQc", connectionString);
+        foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+        {
+            builder.UseSetting(key, value);
+        }
     }
 
     protected override void ConfigureClient(HttpClient client)
@@ -94,5 +98,68 @@ public class ApiPostgresTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("[]", await response.Content.ReadAsStringAsync());
+    }
+}
+
+public class ApiPostgresTimeoutTests
+{
+    [PostgresFact]
+    public async Task RequestTimeout_CancelsTheRunningPostgresQuery_AndReturns504()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+        await using var factory = new PostgresApiFactory(db.ConnectionString, settings: new Dictionary<string, string> { ["Api:RequestTimeoutSeconds"] = "2" });
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/devices")).StatusCode); // warm up (schema, data source)
+
+        // Hold an exclusive lock so the API's SELECT on measurements blocks inside PostgreSQL.
+        await using var locker = new Npgsql.NpgsqlConnection(db.ConnectionString);
+        await locker.OpenAsync();
+        await using var tx = await locker.BeginTransactionAsync();
+        await using (var lockCmd = new Npgsql.NpgsqlCommand("LOCK TABLE measurements IN ACCESS EXCLUSIVE MODE", locker, tx))
+        {
+            await lockCmd.ExecuteNonQueryAsync();
+        }
+
+        // pg_stat_activity is read from a separate connection: inside the locker's transaction it would be a frozen snapshot.
+        await using var monitor = new Npgsql.NpgsqlConnection(db.ConnectionString);
+        await monitor.OpenAsync();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var request = client.GetAsync("/api/v1/devices/press-01/characteristics/bore/measurements");
+        Assert.True(await WaitForAsync(() => CountBlockedAsync(monitor), n => n > 0, TimeSpan.FromSeconds(10)), "the API query never blocked in PostgreSQL");
+
+        using var response = await request.WaitAsync(TimeSpan.FromSeconds(20)); // bounded: an ignored token would block until the lock is released
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(15));
+
+        // The timeout cancelled the request token, Npgsql sent a cancel request and the backend stopped waiting while our
+        // lock is still held: the query was cancelled in the database, not just abandoned by the client.
+        Assert.True(await WaitForAsync(() => CountBlockedAsync(monitor), n => n == 0, TimeSpan.FromSeconds(10)), "the blocked query was not cancelled in PostgreSQL");
+        await tx.RollbackAsync();
+    }
+
+    private static async Task<long> CountBlockedAsync(Npgsql.NpgsqlConnection connection)
+    {
+        await using var cmd = new Npgsql.NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND state = 'active'",
+            connection);
+        return (long)(await cmd.ExecuteScalarAsync())!;
+    }
+
+    private static async Task<bool> WaitForAsync(Func<Task<long>> probe, Func<long, bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition(await probe()))
+            {
+                return true;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return false;
     }
 }

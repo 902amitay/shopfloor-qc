@@ -71,14 +71,35 @@ For the compose stack, `tools/dev-token.sh [role] [minutes]` signs a short-lived
 `.env` ([DOCKER.md](DOCKER.md)). Tests sign tokens with a key generated at run time. The loopback guard
 (`Api:AllowRemoteAccess`) is independent of authentication and unchanged.
 
+## Rate limiting and request timeouts
+
+#41, built on the ASP.NET Core rate limiting and request timeout middleware (shared framework, no extra packages).
+
+- **Rate limit:** a sliding window per client, applied to `/api/v1` and the OpenAPI document.
+  - An authenticated request is counted against its token's issuer + `sub`, so one user cannot use up another user's budget. A new token for the same subject shares the budget.
+  - Anything else (no token or an invalid one) is counted against the remote IP address.
+  - The limiter runs after authentication and before authorization, so floods of 401 and 403 requests (token guessing, wrong role) are throttled too.
+  - A rejection is `429` problem details with `Retry-After` in seconds (one window segment, 10 s by default), with no queueing.
+  - The log records only the partition kind (`user`/`ip`), not the subject or the address.
+- **Request timeout:** each `/api/v1` request has a deadline (`Api:RequestTimeoutSeconds`). On expiry, `HttpContext.RequestAborted` is cancelled.
+  - The endpoints pass that token to the store, and the store passes it to every EF Core query. Npgsql then sends a cancel request, and PostgreSQL stops the statement (`57014 canceling statement due to user request`).
+  - The client gets `504` problem details.
+  - A test proves the cancellation inside PostgreSQL by blocking a query on a table lock.
+- `/health` and `/health/live` are neither rate limited nor subject to the timeout, so health checks are never throttled.
+- Behind a reverse proxy, the remote address is the proxy's address. Forwarded headers are not configured, so anonymous clients behind one proxy share a budget. Authenticated users are unaffected.
+- The request timeout middleware does nothing while a debugger is attached (framework behaviour).
+
 ## Configuration
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Urls` | `http://127.0.0.1:5080` | Listen address. Loopback by default (no TLS or rate limiting yet, #41) |
+| `Urls` | `http://127.0.0.1:5080` | Listen address. Loopback by default (no TLS yet) |
 | `AllowedHosts` | `localhost;127.0.0.1;[::1]` | Host header filter |
 | `Api:BaselineSize` | 25 | Points used for provisional limits (match the gateway's `SpcBaselineSize`) |
 | `Api:AllowRemoteAccess` | false | Unless this is true: (1) start-up fails when `Urls`, any `Kestrel:Endpoints:*:Url` (appsettings, env such as `Kestrel__Endpoints__Http__Url`, or command line such as `--Kestrel:Endpoints:Http:Url`) is not loopback (a hostname other than `localhost` counts as all interfaces), when `HTTP_PORTS`/`HTTPS_PORTS` is set, or when `AllowedHosts` is missing or not loopback-only (e.g. `*`, `0.0.0.0`, `+`); (2) after the server starts, the addresses it actually bound are checked and any non-loopback address stops the host with exit code 3; requests are aborted until that check has passed. Set it only on a trusted network: tokens travel in clear text without TLS |
+| `Api:RateLimitPermits` | 120 | Requests per client in the window (#41). A client is the token's issuer + subject when authenticated, else the remote IP address |
+| `Api:RateLimitWindowSeconds` | 60 | Sliding window (6 segments) |
+| `Api:RequestTimeoutSeconds` | 10 | Deadline per `/api/v1` request; on expiry the request token is cancelled, which cancels the EF Core / Npgsql query in PostgreSQL, and the client gets 504 |
 | `Api:ExposeOpenApi` | false (true in `appsettings.Development.json`) | Serve `/openapi/v1.json` |
 
 ```bash

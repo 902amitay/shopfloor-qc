@@ -35,10 +35,11 @@ public static class TestJwt
         DateTime? notBefore = null,
         DateTime? expires = null,
         byte[]? key = null,
-        bool sign = true)
+        bool sign = true,
+        string subject = "test-user")
     {
         var now = DateTime.UtcNow;
-        var claims = new Dictionary<string, object> { ["sub"] = "test-user" };
+        var claims = new Dictionary<string, object> { ["sub"] = subject };
         var roleList = roles?.ToArray() ?? [];
         if (roleList.Length > 0)
         {
