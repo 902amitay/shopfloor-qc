@@ -10,7 +10,7 @@ public class PollingServiceTests
     {
         public bool Disposed { get; private set; }
 
-        public Task<short[]> ReadHoldingRegistersAsync(CancellationToken cancellationToken) => Task.FromResult(new short[] { 1 });
+        public Task<ushort[]> ReadRegistersAsync(RegisterArea area, int startAddress, int count, CancellationToken cancellationToken) => Task.FromResult(new ushort[count]);
 
         public void Dispose() => Disposed = true;
     }

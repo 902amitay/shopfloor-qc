@@ -28,6 +28,7 @@ public sealed partial class MeasurementChannel
     public MeasurementChannel(int capacity, ILogger? logger = null)
     {
         _logger = logger ?? NullLogger.Instance;
+        Capacity = capacity;
         Channel = System.Threading.Channels.Channel.CreateBounded<Measurement>(
             new BoundedChannelOptions(capacity)
             {
@@ -46,6 +47,12 @@ public sealed partial class MeasurementChannel
 
     /// <summary>Consumer side.</summary>
     public ChannelReader<Measurement> Reader => Channel.Reader;
+
+    /// <summary>Configured capacity.</summary>
+    public int Capacity { get; }
+
+    /// <summary>Measurements currently waiting for the consumer.</summary>
+    public int Depth => Channel.Reader.Count;
 
     /// <summary>Total measurements dropped since start.</summary>
     public long DroppedCount => Interlocked.Read(ref _dropped);

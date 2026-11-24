@@ -13,12 +13,14 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 ## Issue plan
 
 ### M1 - Gateway
-- [ ] Per-device register maps (address, data type int16/uint16/float32, scale, characteristic name)
-- [ ] Support input registers (FC04) in addition to holding registers (FC03)
-- [ ] Reconnect and backoff tests with a simulator that drops connections
-- [ ] Health checks and metrics (poll latency, error counts, channel depth)
-- [ ] Simulator scenarios: drift, shift, noise bursts, disconnects
+- [x] Per-device register maps (address, data type int16/uint16/float32, scale, characteristic name) (#2)
+- [x] Support input registers (FC04) in addition to holding registers (FC03) (#3)
+- [x] Reconnect and backoff tests with a simulator that drops connections (#4)
+- [x] Health checks and metrics (poll latency, error counts, channel depth) (#5; HTTP endpoint with the Web API in M3)
+- [x] Simulator scenarios: drift, shift, noise bursts, disconnects (#6, docs/SIMULATOR.md)
 - [x] Skip unchanged/stale readings when polling faster than the device updates (avoids zero moving ranges deflating baseline sigma) (#30, device update counter; docs/STALE-READINGS.md)
+
+- [ ] Exit criterion still open: 1 h multi-device soak run against the simulator (not yet automated in CI)
 
 ### M2 - SPC + persistence
 - [ ] X-bar/S and I-MR charts

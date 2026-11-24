@@ -18,9 +18,12 @@ simulator refresh 200 ms).
 
 ## How it works
 
-- Configure `UpdateCounterAddress` on the device. It must lie inside the polled block (`StartAddress` ..
-  `StartAddress + RegisterCount - 1`) so the counter and the values arrive in **one** Modbus response; the
-  validator rejects anything else on start.
+- Configure `UpdateCounterAddress` on the device. With the legacy block it must lie inside the polled block
+  (`StartAddress` .. `StartAddress + RegisterCount - 1`) so the counter and the values arrive in **one** Modbus
+  response; the validator rejects anything else on start. With a register map (`Registers`), set
+  `UpdateCounterArea` (Holding or Input) and place the counter adjacent to the values: adjacent registers are
+  merged into one request, and the counter's request is always read first, so a stale poll costs a single read.
+  If the counter ends up in a separate request, the counter and the values are no longer one snapshot.
 - The counter register is not published as a measurement.
 - First poll after start: published. Afterwards, a poll whose counter equals the previous poll's counter is
   skipped (metric `shopfloorqc.gateway.polls.stale_skipped`, Debug log 1002).
@@ -37,4 +40,5 @@ a lower address than the values. The simulator follows this (HR0 = counter, HR1.
 ## Without a counter
 
 Every poll is published, as before. Set `PollIntervalMs` at or above the device's update interval (slightly
-above is safer than equal). Health checks and a stale-data indicator are tracked in M1 (#5).
+above is safer than equal). The `devices` health check reports a device whose counter stays frozen as stale
+(no fresh measurement within `StaleAfterMs`).
