@@ -1,0 +1,59 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{546769BC-ECD4-49C6-BCEC-AB9A7D873130}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShopFloorQc.Gateway", "src\ShopFloorQc.Gateway\ShopFloorQc.Gateway.csproj", "{F70830B4-604B-4C18-86F7-FA4388A629EF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShopFloorQc.Spc", "src\ShopFloorQc.Spc\ShopFloorQc.Spc.csproj", "{FF345BDD-3264-4D69-8207-6D710D0241C9}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{15A50E47-E498-4FAE-97EC-B19BF08ED653}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ModbusSimulator", "tools\ModbusSimulator\ModbusSimulator.csproj", "{886F5044-CF9F-4800-BACE-069DCC3AF2C2}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{4F1DFD18-6AD6-4DD9-B112-E8B474783AC3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShopFloorQc.Gateway.IntegrationTests", "tests\ShopFloorQc.Gateway.IntegrationTests\ShopFloorQc.Gateway.IntegrationTests.csproj", "{10C0BE2C-775D-4949-A220-7F51331FA2C4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShopFloorQc.Spc.Tests", "tests\ShopFloorQc.Spc.Tests\ShopFloorQc.Spc.Tests.csproj", "{C54F1FC2-620B-4A28-BA81-F3C6319525A2}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F70830B4-604B-4C18-86F7-FA4388A629EF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F70830B4-604B-4C18-86F7-FA4388A629EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F70830B4-604B-4C18-86F7-FA4388A629EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F70830B4-604B-4C18-86F7-FA4388A629EF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FF345BDD-3264-4D69-8207-6D710D0241C9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FF345BDD-3264-4D69-8207-6D710D0241C9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FF345BDD-3264-4D69-8207-6D710D0241C9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FF345BDD-3264-4D69-8207-6D710D0241C9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{886F5044-CF9F-4800-BACE-069DCC3AF2C2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{886F5044-CF9F-4800-BACE-069DCC3AF2C2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{886F5044-CF9F-4800-BACE-069DCC3AF2C2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{886F5044-CF9F-4800-BACE-069DCC3AF2C2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{10C0BE2C-775D-4949-A220-7F51331FA2C4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10C0BE2C-775D-4949-A220-7F51331FA2C4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10C0BE2C-775D-4949-A220-7F51331FA2C4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{10C0BE2C-775D-4949-A220-7F51331FA2C4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C54F1FC2-620B-4A28-BA81-F3C6319525A2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C54F1FC2-620B-4A28-BA81-F3C6319525A2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C54F1FC2-620B-4A28-BA81-F3C6319525A2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C54F1FC2-620B-4A28-BA81-F3C6319525A2}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{F70830B4-604B-4C18-86F7-FA4388A629EF} = {546769BC-ECD4-49C6-BCEC-AB9A7D873130}
+		{FF345BDD-3264-4D69-8207-6D710D0241C9} = {546769BC-ECD4-49C6-BCEC-AB9A7D873130}
+		{886F5044-CF9F-4800-BACE-069DCC3AF2C2} = {15A50E47-E498-4FAE-97EC-B19BF08ED653}
+		{10C0BE2C-775D-4949-A220-7F51331FA2C4} = {4F1DFD18-6AD6-4DD9-B112-E8B474783AC3}
+		{C54F1FC2-620B-4A28-BA81-F3C6319525A2} = {4F1DFD18-6AD6-4DD9-B112-E8B474783AC3}
+	EndGlobalSection
+EndGlobal
