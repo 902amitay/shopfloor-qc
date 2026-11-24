@@ -27,7 +27,7 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [ ] Pp/Ppk (overall sigma) next to Cp/Cpk (within sigma)
 - [ ] Validate calculations against published reference datasets
 - [ ] Configurable rule sets (Western Electric / Nelson), per characteristic
-- [ ] EF Core persistence of measurements, frozen limits and violations (SQL Server or PostgreSQL provider, migrations, Testcontainers integration tests)
+- [ ] EF Core persistence of measurements, frozen limits and violations (SQL Server or PostgreSQL provider, migrations, Testcontainers integration tests) (#11: PostgreSQL via Npgsql, migrations, CI service-container integration tests in review)
 - [ ] Baseline management: persist frozen limits, manual re-baseline, limit history
 
 ### M3 - Web API + dashboard

@@ -1,0 +1,153 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using ShopFloorQc.Storage.Postgres;
+
+namespace ShopFloorQc.Storage.Tests;
+
+public class SchemaTests
+{
+    [Fact]
+    public void Model_HasNoChangesMissingFromMigrations()
+    {
+        // No connection needed: compares the EF model with the latest migration snapshot.
+        using var context = new QcDbContext(new DbContextOptionsBuilder<QcDbContext>().UseNpgsql("Host=localhost;Database=unused").Options);
+
+        Assert.False(context.Database.HasPendingModelChanges(), "Model changed without a migration: run dotnet ef migrations add");
+        Assert.Contains(context.Database.GetMigrations(), m => m.EndsWith("_InitialSchema", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task Migrations_ApplyToEmptyDatabase_AndAreIdempotent()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync(migrate: false);
+        await using var context = db.CreateContext();
+
+        await context.Database.MigrateAsync();
+        await context.Database.MigrateAsync();
+
+        Assert.Equal(context.Database.GetMigrations(), await context.Database.GetAppliedMigrationsAsync());
+        var tables = await context.Database
+            .SqlQuery<string>($"SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")
+            .ToListAsync();
+        Assert.Equal(["__EFMigrationsHistory", "device_status", "measurements", "spc_limits", "violations"], tables);
+    }
+
+    [PostgresFact]
+    public async Task CheckConstraints_RejectInvalidRows()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+        var store = db.CreateStore();
+        var t = DateTimeOffset.UtcNow;
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => store.AddViolationsAsync([new ViolationRecord("d", "c", 5, 1, t)], default));
+        var ex = await Assert.ThrowsAsync<PostgresException>(() => store.UpsertLimitsAsync(new LimitsRecord("d", "c", 1, 0, 1, 1, 0, 25, t), default));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, ex.SqlState);
+    }
+
+    [PostgresFact]
+    public async Task Names_LongerThan100_AreRejectedByTheSchema()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.CreateStore().AddMeasurementsAsync([new MeasurementRecord(new string('a', 101), "c", 1, DateTimeOffset.UtcNow)], default));
+    }
+
+    [PostgresFact]
+    public async Task ParameterizedSql_StoresHostileNamesLiterally()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+        var store = db.CreateStore();
+        const string hostile = "x'); DROP TABLE measurements; --";
+
+        await store.UpsertDeviceStatusAsync(new DeviceStatusRecord(hostile, "Connected", null, null, 0, DateTimeOffset.UtcNow), default);
+        await store.UpsertLimitsAsync(new LimitsRecord(hostile, hostile, 1, 1, 4, -2, 3.3, 25, DateTimeOffset.UtcNow), default);
+
+        Assert.Equal(hostile, Assert.Single(await store.ListDevicesAsync(default)).Device);
+        Assert.NotNull(await store.GetLimitsAsync(hostile, hostile, default));
+        Assert.Empty(await store.ListCharacteristicsAsync(null, default)); // measurements table still exists
+    }
+
+    [Fact]
+    public async Task Ping_UnreachableServer_ReturnsFalse()
+    {
+        var services = new ServiceCollection().AddPostgresQcStore("Host=127.0.0.1;Port=1;Database=x;Username=x;Password=placeholder;Timeout=3").BuildServiceProvider();
+        await using var _ = services;
+
+        Assert.False(await services.GetRequiredService<IQcStore>().PingAsync(default));
+    }
+}
+
+public class StorageRegistrationTests
+{
+    private static IConfiguration Config(params (string Key, string Value)[] values) =>
+        new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
+
+    [Fact]
+    public void Postgres_WithoutConnectionString_FailsWithGuidance()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddQcStorage(Config(("Storage:Provider", "Postgres")), StorageProvider.InMemory));
+
+        Assert.Contains("ConnectionStrings__ShopFloorQc", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("user-secrets", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Default_And_ExplicitProviders()
+    {
+        var none = new ServiceCollection();
+        var memory = new ServiceCollection();
+        var postgres = new ServiceCollection();
+
+        Assert.Equal(StorageProvider.None, none.AddQcStorage(Config(), StorageProvider.None));
+        Assert.Equal(StorageProvider.InMemory, memory.AddQcStorage(Config(), StorageProvider.InMemory));
+        Assert.Equal(StorageProvider.Postgres, postgres.AddQcStorage(Config(("Storage:Provider", "postgres"), ("ConnectionStrings:ShopFloorQc", "Host=db;Database=x")), StorageProvider.None));
+
+        Assert.DoesNotContain(none, d => d.ServiceType == typeof(IQcStore));
+        Assert.Contains(memory, d => d.ImplementationType == typeof(InMemoryQcStore));
+        Assert.Contains(postgres, d => d.ImplementationType == typeof(EfQcStore));
+        Assert.DoesNotContain(postgres, d => d.ImplementationType?.Name == "QcMigrationHostedService");
+    }
+
+    [Fact]
+    public void MigrateOnStartup_RegistersMigrationService()
+    {
+        var services = new ServiceCollection();
+        services.AddQcStorage(Config(("Storage:Provider", "Postgres"), ("Storage:MigrateOnStartup", "true"), ("ConnectionStrings:ShopFloorQc", "Host=db;Database=x")), StorageProvider.None);
+
+        Assert.Contains(services, d => d.ImplementationType?.Name == "QcMigrationHostedService");
+    }
+
+    [Fact]
+    public void CommittedConfig_ContainsNoConnectionStrings()
+    {
+        var root = FindRepoRoot();
+        var files = Directory.EnumerateFiles(Path.Combine(root, "src"), "appsettings*.json", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("ConnectionStrings", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Password", text, StringComparison.OrdinalIgnoreCase);
+
+            // Connection-string credentials under any key (e.g. "Db": "Host=x;Pwd=...").
+            Assert.DoesNotMatch(@"(?i)\b(pwd|password|passwd)\s*=", text);
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ShopFloorQc.sln")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
+}

@@ -52,6 +52,49 @@ jobs:
       - name: Deprecated NuGet packages (report only; tracked in issue #25)
         run: dotnet list ShopFloorQc.sln package --deprecated
 
+  postgres:
+    name: PostgreSQL integration (EF Core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # PostgreSQL 17.12 (alpine 3.24), multi-arch index digest pinned.
+        image: postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          # Throwaway credentials for an ephemeral CI container; not a secret and used nowhere else.
+          POSTGRES_USER: sfqc_ci
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sfqc_ci"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      SHOPFLOORQC_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=sfqc_ci;Password=ci-throwaway;Database=postgres # gitleaks:allow
+      SHOPFLOORQC_REQUIRE_POSTGRES: "1" # never skip: a missing database fails the job
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore ShopFloorQc.sln && dotnet tool restore
+      - name: Build
+        run: dotnet build ShopFloorQc.sln -c Release --no-restore
+      - name: Test (store contract, migrations, gateway -> PostgreSQL -> API)
+        run: dotnet test tests/ShopFloorQc.Storage.Tests -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=postgres"
+      - name: EF Core model matches migrations
+        run: dotnet ef migrations has-pending-model-changes --project src/ShopFloorQc.Storage.Postgres --configuration Release --no-build
+      - name: Idempotent migration script (for review)
+        run: dotnet ef migrations script --idempotent --project src/ShopFloorQc.Storage.Postgres --configuration Release --no-build
+
   dashboard:
     name: Dashboard build & test
     runs-on: ubuntu-latest
