@@ -42,7 +42,7 @@ public class ExposureGuardTests
     private sealed record ApiRun(int? ExitCode, string Output);
 
     /// <summary>Run the real API executable in Production; returns when it exits or after <paramref name="probe"/>.</summary>
-    private static async Task<ApiRun> RunApiAsync(IReadOnlyDictionary<string, string> env, IReadOnlyList<string> args, Func<Task>? probe = null)
+    private static async Task<ApiRun> RunApiAsync(IReadOnlyDictionary<string, string> env, IReadOnlyList<string> args, Func<Task>? probe = null, bool withTestHostingStartup = false)
     {
         var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
@@ -50,6 +50,17 @@ public class ExposureGuardTests
             RedirectStandardError = true,
             UseShellExecute = false,
         };
+        if (withTestHostingStartup)
+        {
+            // Resolve this test assembly from the API process so ListenAnyIPHostingStartup can be loaded.
+            psi.ArgumentList.Add("exec");
+            psi.ArgumentList.Add("--depsfile");
+            psi.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ShopFloorQc.Api.Tests.deps.json"));
+            psi.ArgumentList.Add("--runtimeconfig");
+            psi.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ShopFloorQc.Api.runtimeconfig.json"));
+            psi.Environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = typeof(ListenAnyIPHostingStartup).Assembly.GetName().Name;
+        }
+
         psi.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ShopFloorQc.Api.dll"));
         psi.ArgumentList.Add("--contentRoot");
         psi.ArgumentList.Add(ApiProjectDir);
@@ -176,6 +187,23 @@ public class ExposureGuardTests
             });
 
         Assert.True(served, run.Output);
+    }
+
+    [Fact]
+    public async Task Process_RunTimeGuard_NonLoopbackBind_ExitsWithCode3()
+    {
+        // Code-level ListenAnyIP passes the configuration check; the run-time guard must stop the process with
+        // BoundAddressGuard.ExitCode (3). Fails if Program.cs returns 0 or the guard does not stop the host.
+        var port = FreeLoopbackPort();
+        var run = await RunApiAsync(
+            new Dictionary<string, string> { [ListenAnyIPHostingStartup.PortVariable] = port.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+            [],
+            withTestHostingStartup: true);
+
+        Assert.Contains($"Now listening on: http://[::]:{port}", run.Output, StringComparison.Ordinal); // the hosting startup took effect
+        Assert.Contains("Refusing to serve: bound address", run.Output, StringComparison.Ordinal);
+        Assert.Equal(BoundAddressGuard.ExitCode, run.ExitCode);
+        Assert.Equal(3, run.ExitCode);
     }
 
     private static WebApplication BuildInProcess(Action<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions> listen, IReadOnlyDictionary<string, string?>? settings = null)

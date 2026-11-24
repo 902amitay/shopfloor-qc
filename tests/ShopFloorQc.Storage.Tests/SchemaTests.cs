@@ -123,7 +123,8 @@ public class StorageRegistrationTests
     public void CommittedConfig_ContainsNoConnectionStrings()
     {
         var root = FindRepoRoot();
-        var files = Directory.EnumerateFiles(Path.Combine(root, "src"), "appsettings*.json", SearchOption.AllDirectories)
+        var files = new[] { "src", "tools" }
+            .SelectMany(dir => Directory.EnumerateFiles(Path.Combine(root, dir), "appsettings*.json", SearchOption.AllDirectories))
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                 && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .ToList();
@@ -136,8 +137,35 @@ public class StorageRegistrationTests
             Assert.DoesNotContain("Password", text, StringComparison.OrdinalIgnoreCase);
 
             // Connection-string credentials under any key (e.g. "Db": "Host=x;Pwd=...").
-            Assert.DoesNotMatch(@"(?i)\b(pwd|password|passwd)\s*=", text);
+            Assert.DoesNotMatch(SecretAssignment, text);
         }
+    }
+
+    /// <summary>Credential assignments as used in connection strings (Password=, Pwd=, Psw=, Passwd=).</summary>
+    private const string SecretAssignment = @"(?i)\b(pwd|psw|password|passwd)\s*=";
+
+    [Theory]
+    [InlineData("Host=db;Password=x")]
+    [InlineData("Host=db;Pwd=x")]
+    [InlineData("Host=db;PSW = x")]
+    [InlineData("Server=db;passwd=x")]
+    public void SecretAssignmentPattern_MatchesCredentialKeys(string value) => Assert.Matches(SecretAssignment, value);
+
+    [Fact]
+    public void Compose_DatabasePassword_ComesOnlyFromEnvironment()
+    {
+        var root = FindRepoRoot();
+        var compose = File.ReadAllText(Path.Combine(root, "compose.yaml"));
+        var example = File.ReadAllLines(Path.Combine(root, ".env.example"));
+
+        // Every password in compose.yaml is a required variable (${POSTGRES_PASSWORD:?...}): no literal, no default.
+        var references = System.Text.RegularExpressions.Regex.Matches(compose, @"(?i)(POSTGRES_PASSWORD:\s*|Password=)(?<value>[^\s""]*)");
+        Assert.Equal(3, references.Count); // postgres service + api and gateway connection strings
+        Assert.All(references, m => Assert.StartsWith("${POSTGRES_PASSWORD:?", m.Groups["value"].Value, StringComparison.Ordinal));
+
+        // The committed example leaves the password empty, so copying it unchanged cannot start the stack.
+        Assert.Contains("POSTGRES_PASSWORD=", example);
+        Assert.DoesNotContain(example, l => l.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal) && l.Length > "POSTGRES_PASSWORD=".Length);
     }
 
     private static string FindRepoRoot()

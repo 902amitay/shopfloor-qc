@@ -129,13 +129,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Compose refuses to start without a database password
+        run: |
+          # .env.example ships an empty POSTGRES_PASSWORD; compose must refuse it (and an unset one).
+          if docker compose --env-file .env.example config --quiet 2> refused.txt; then
+            echo "::error::compose accepted the empty POSTGRES_PASSWORD from .env.example"; exit 1
+          fi
+          cat refused.txt
+          grep -q "POSTGRES_PASSWORD" refused.txt
       - name: Create .env from .env.example with a random password
         run: |
           cp .env.example .env
           pw="$(openssl rand -hex 24)"
           echo "::add-mask::$pw"
           sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$pw/" .env
-          if grep -q CHANGE_ME .env; then echo "::error::placeholder password left in .env"; exit 1; fi
+          if ! grep -Eq '^POSTGRES_PASSWORD=.{32,}$' .env; then echo "::error::POSTGRES_PASSWORD not set in .env"; exit 1; fi
       - name: Validate compose file
         run: docker compose config --quiet
       - name: Build images
