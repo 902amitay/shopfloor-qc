@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- PostgreSQL persistence (#11): `ShopFloorQc.Storage.Postgres` (EF Core 10.0.15 + Npgsql 10.0.4) with the
+  `InitialSchema` migration, `Storage:Provider` / `ConnectionStrings:ShopFloorQc` configuration (env or user-secrets),
+  optional `Storage:MigrateOnStartup`, and a gateway write path (bounded buffer, batching, retries, drop counters,
+  `persistence` health check). The API reads the same database. `dotnet-ef` local tool manifest. CI job against a
+  digest-pinned PostgreSQL 17 service container.
 - Web API (#12, partial): `ShopFloorQc.Api` read-only minimal API (devices, characteristics, measurements,
   individuals-chart state with Western Electric rule hits, violations), `/health` (store readiness, status only)
   and `/health/live`, OpenAPI document in Development, RFC 9457 problem details for errors and validation,

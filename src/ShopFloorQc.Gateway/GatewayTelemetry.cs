@@ -28,6 +28,12 @@ public static class GatewayTelemetry
     internal static readonly Counter<long> InvalidValues =
         Meter.CreateCounter<long>("shopfloorqc.gateway.measurements.invalid", unit: "{measurement}", description: "Decoded values dropped because they were NaN or infinity");
 
+    internal static readonly Counter<long> PersistenceDropped =
+        Meter.CreateCounter<long>("shopfloorqc.gateway.persistence.dropped", unit: "{record}", description: "Records not persisted (queue full or all write attempts failed)");
+
+    internal static readonly Counter<long> PersistenceWriteErrors =
+        Meter.CreateCounter<long>("shopfloorqc.gateway.persistence.write_errors", unit: "{attempt}", description: "Failed store write attempts, tagged by error.type");
+
     /// <summary>Name of the channel depth gauge.</summary>
     public const string ChannelDepthGauge = "shopfloorqc.gateway.channel.depth";
 

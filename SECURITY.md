@@ -23,6 +23,9 @@ Pre-release (0.x). Only the latest `main` receives fixes.
 | Web API | Injection / path tricks via route and query input | Names restricted to `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z` (regex with timeout; `\z` rejects a trailing newline), limits capped (5000 / 1000), time windows validated; no string-built queries |
 | Web API | Information disclosure in errors / health | Problem details without exception text or stack traces; `/health` returns status text only; OpenAPI only in Development unless enabled |
 | Web API | Resource exhaustion | Page size caps; rate limiting and request timeouts are a follow-up (not yet tracked in an issue) |
+| Database | Credential leak | Connection string only from env (`ConnectionStrings__ShopFloorQc`) or user-secrets; committed appsettings contain none (tested); CI uses throwaway credentials for an ephemeral container; errors and health responses do not echo connection details (tested); EF sensitive-data logging off |
+| Database | SQL injection | LINQ queries; the two upserts are parameterized `ExecuteSqlAsync` interpolations (hostile names tested); names validated before they reach the store |
+| Database | Unbounded growth / outage | Gateway buffer is bounded and drops oldest with counters; failed batches retried then dropped; polling never blocks on the database. Retention not yet implemented |
 | Dashboard / API | Unauthorized access, XSS, CSRF | Planned (M5): authentication, CORS allow-list, CSP headers; React escapes output by default |
 | Supply chain | Vulnerable or malicious dependencies | Central package pinning, lockfile, Dependabot, `dotnet list package --vulnerable` and `npm audit` in CI, pinned action SHAs |
 | Secrets | Credentials committed to git | `.gitignore` for env/key files, gitleaks in CI |

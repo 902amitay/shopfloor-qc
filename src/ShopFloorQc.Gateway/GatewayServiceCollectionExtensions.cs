@@ -2,6 +2,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using ShopFloorQc.Storage;
+using ShopFloorQc.Storage.Postgres;
 
 namespace ShopFloorQc.Gateway;
 
@@ -20,10 +22,23 @@ public static class GatewayServiceCollectionExtensions
         services.AddSingleton<MeasurementChannel>();
         services.AddSingleton<DeviceStatusTracker>();
         services.AddSingleton<IRegisterReaderFactory, FluentModbusRegisterReaderFactory>();
+
+        // Persistence (Storage:Provider, default None). Registered before the pollers so that the optional
+        // migration hosted service runs first.
+        var provider = services.AddQcStorage(configuration, StorageProvider.None);
+        var health = services.AddHealthChecks();
+        if (provider != StorageProvider.None)
+        {
+            services.AddSingleton<PersistenceBuffer>();
+            services.AddHostedService<PersistenceService>();
+            health.AddCheck<PersistenceHealthCheck>("persistence");
+            services.AddSingleton<PersistenceHealthCheck>();
+        }
+
         services.AddHostedService<PollingService>();
         services.AddHostedService<SpcMonitorService>();
         services.AddHostedService<GatewayGauges>();
-        services.AddHealthChecks()
+        health
             .AddCheck<DeviceHealthCheck>("devices")
             .AddCheck<ChannelHealthCheck>("channel");
         services.AddSingleton<ChannelHealthCheck>();
