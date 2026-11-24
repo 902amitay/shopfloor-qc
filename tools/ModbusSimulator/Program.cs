@@ -4,10 +4,11 @@ using ShopFloorQc.ModbusSimulator;
 
 // Usage: ModbusSimulator [--port 5020] [--registers 4] [--interval-ms 500] [--nominal 25.0] [--sigma 0.05] [--seed 42]
 //                        [--scenario steady|drift|shift|noise-burst|disconnect] [--start-after 50] [--magnitude M]
-//                        [--duration 10] [--period 50] [--disconnect-ms 3000]
+//                        [--duration 10] [--period 50] [--disconnect-ms 3000] [--bind 127.0.0.1]
 // Register layout: holding register 0 = update counter (incremented after every refresh, modulo 65536),
 // holding registers 1..N = measurements (value x ScaleFactor). See docs/STALE-READINGS.md and docs/SIMULATOR.md.
-// Binds to 127.0.0.1 only. Modbus TCP is unauthenticated; do not expose this simulator on a network.
+// Binds to 127.0.0.1 by default. Modbus TCP is unauthenticated: use --bind 0.0.0.0 only inside an isolated container
+// network (docker compose "plant" network, internal and not published), never on a real network.
 var options = ParseArgs(args);
 var port = (int)Number(options, "port", 5020);
 var registers = (int)Number(options, "registers", 4);
@@ -25,7 +26,13 @@ var scenario = new ScenarioOptions
     DisconnectMs = (int)Number(options, "disconnect-ms", 3000),
 };
 
-using var device = new SimulatedDevice(new IPEndPoint(IPAddress.Loopback, port));
+var bind = options.TryGetValue("bind", out var bindText) ? IPAddress.Parse(bindText) : IPAddress.Loopback;
+if (!IPAddress.IsLoopback(bind))
+{
+    Console.WriteLine($"WARNING: listening on {bind}, not loopback. Modbus TCP has no authentication; use only on an isolated network.");
+}
+
+using var device = new SimulatedDevice(new IPEndPoint(bind, port));
 var generators = Enumerable.Range(0, registers)
     .Select(i => new ScenarioGenerator(new MeasurementGenerator(nominal, sigma, seed + i), scenario))
     .ToArray();
