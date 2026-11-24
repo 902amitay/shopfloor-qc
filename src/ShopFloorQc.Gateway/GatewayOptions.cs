@@ -60,4 +60,16 @@ public sealed class DeviceOptions
     /// <summary>Polling interval in milliseconds.</summary>
     [Range(10, 3_600_000)]
     public int PollIntervalMs { get; set; } = 1000;
+
+    /// <summary>
+    /// Optional address of a device-maintained update counter (a register the device increments, modulo 65536,
+    /// every time it refreshes its measurement registers). Must lie inside the polled block
+    /// (<see cref="StartAddress"/> .. <see cref="StartAddress"/> + <see cref="RegisterCount"/> - 1) so the counter
+    /// and the values arrive in the same Modbus response. When set, the counter register is not published as a
+    /// measurement and a poll whose counter equals the previous poll's counter is skipped as a stale repeat.
+    /// When null, every poll is published; then keep <see cref="PollIntervalMs"/> at or above the device's
+    /// update interval. See docs/STALE-READINGS.md.
+    /// </summary>
+    [Range(0, 65535)]
+    public int? UpdateCounterAddress { get; set; }
 }

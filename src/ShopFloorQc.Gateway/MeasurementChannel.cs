@@ -1,4 +1,3 @@
-using System.Diagnostics.Metrics;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,12 +12,8 @@ namespace ShopFloorQc.Gateway;
 /// </summary>
 public sealed partial class MeasurementChannel
 {
-    /// <summary>Meter name for gateway metrics.</summary>
-    public const string MeterName = "ShopFloorQc.Gateway";
-
-    private static readonly Meter GatewayMeter = new(MeterName);
-    private static readonly Counter<long> DroppedCounter =
-        GatewayMeter.CreateCounter<long>("shopfloorqc.gateway.measurements.dropped", unit: "{measurement}", description: "Measurements dropped because the channel was full");
+    /// <summary>Meter name for gateway metrics (same as <see cref="GatewayTelemetry.MeterName"/>).</summary>
+    public const string MeterName = GatewayTelemetry.MeterName;
 
     private readonly ILogger _logger;
     private long _dropped;
@@ -58,7 +53,7 @@ public sealed partial class MeasurementChannel
     private void OnItemDropped(Measurement dropped)
     {
         var total = Interlocked.Increment(ref _dropped);
-        DroppedCounter.Add(1, new KeyValuePair<string, object?>("device", dropped.Device));
+        GatewayTelemetry.MeasurementsDropped.Add(1, new KeyValuePair<string, object?>("device", dropped.Device));
         if (total == 1 || total % 1000 == 0)
         {
             LogDropped(_logger, total, dropped.Device);
