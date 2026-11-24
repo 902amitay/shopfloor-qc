@@ -1,0 +1,20 @@
+# .NET
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
+# Node
+node_modules/
+dist/
+coverage/
+# Env / secrets
+.env
+.env.*
+*.pfx
+*.key
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
