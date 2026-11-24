@@ -34,7 +34,34 @@ public sealed class SimulatedDevice : IDisposable
     /// <summary>Write an engineering value into a holding register (scaled and clamped to int16).</summary>
     public void SetValue(int address, double value)
     {
-        var raw = (short)Math.Clamp(Math.Round(value * ScaleFactor), short.MinValue, short.MaxValue);
+        SetRaw(address, (short)Math.Clamp(Math.Round(value * ScaleFactor), short.MinValue, short.MaxValue));
+    }
+
+    /// <summary>Current value of the update counter written by <see cref="PublishUpdate"/>.</summary>
+    public ushort UpdateCounter { get; private set; }
+
+    /// <summary>
+    /// Publish one device update: write <paramref name="values"/> to consecutive holding registers starting at
+    /// <paramref name="firstValueAddress"/>, then increment the update counter at <paramref name="counterAddress"/>
+    /// (modulo 65536). The counter is written last, so a poll that sees the new counter normally also sees the new
+    /// values. The in-process FluentModbus server answers asynchronously without a snapshot lock, so a read that
+    /// races an update can in rare cases be torn; real devices usually serve a request from one register image.
+    /// </summary>
+    public void PublishUpdate(int counterAddress, int firstValueAddress, IReadOnlyList<double> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        for (var i = 0; i < values.Count; i++)
+        {
+            SetValue(firstValueAddress + i, values[i]);
+        }
+
+        UpdateCounter = unchecked((ushort)(UpdateCounter + 1));
+        SetRaw(counterAddress, unchecked((short)UpdateCounter));
+    }
+
+    /// <summary>Write a raw register value.</summary>
+    public void SetRaw(int address, short raw)
+    {
         lock (_server.Lock)
         {
             _server.GetHoldingRegisters()[address] = raw;

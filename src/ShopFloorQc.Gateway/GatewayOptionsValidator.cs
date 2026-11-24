@@ -42,9 +42,31 @@ public sealed class GatewayOptionsValidator : IValidateOptions<GatewayOptions>
             failures.AddRange(results.Select(r => $"{path}: {r.ErrorMessage}"));
         }
 
-        if (instance is DeviceOptions device && string.IsNullOrWhiteSpace(device.Name))
+        if (instance is not DeviceOptions device)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(device.Name))
         {
             failures.Add($"{path}: Name must not be blank.");
+        }
+
+        if (device.StartAddress + device.RegisterCount > 65536)
+        {
+            failures.Add($"{path}: StartAddress + RegisterCount must not exceed 65536.");
+        }
+
+        if (device.UpdateCounterAddress is int counter)
+        {
+            if (counter < device.StartAddress || counter >= device.StartAddress + device.RegisterCount)
+            {
+                failures.Add($"{path}: UpdateCounterAddress {counter} must lie inside the polled block {device.StartAddress}..{device.StartAddress + device.RegisterCount - 1}.");
+            }
+            else if (device.RegisterCount < 2)
+            {
+                failures.Add($"{path}: UpdateCounterAddress requires RegisterCount >= 2 (the counter plus at least one measurement register).");
+            }
         }
     }
 }

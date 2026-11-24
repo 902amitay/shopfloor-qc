@@ -3,6 +3,8 @@ using System.Net;
 using ShopFloorQc.ModbusSimulator;
 
 // Usage: ModbusSimulator [--port 5020] [--registers 4] [--interval-ms 500] [--nominal 25.0] [--sigma 0.05] [--seed 42]
+// Register layout: holding register 0 = update counter (incremented after every refresh, modulo 65536),
+// holding registers 1..N = measurements (value x ScaleFactor). See docs/STALE-READINGS.md.
 // Binds to 127.0.0.1 only. Modbus TCP is unauthenticated; do not expose this simulator on a network.
 var options = ParseArgs(args);
 var port = (int)options.GetValueOrDefault("port", 5020);
@@ -17,7 +19,10 @@ var generators = Enumerable.Range(0, registers).Select(i => new MeasurementGener
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
-Console.WriteLine($"Modbus simulator listening on {device.Endpoint} with {registers} holding registers (scale x{SimulatedDevice.ScaleFactor}). Ctrl+C to stop.");
+const int CounterAddress = 0;
+const int FirstValueAddress = 1;
+var values = new double[registers];
+Console.WriteLine($"Modbus simulator listening on {device.Endpoint}: update counter at HR{CounterAddress}, {registers} measurement register(s) at HR{FirstValueAddress}..HR{registers} (scale x{SimulatedDevice.ScaleFactor}), refresh every {interval.TotalMilliseconds} ms. Ctrl+C to stop.");
 using var timer = new PeriodicTimer(interval);
 try
 {
@@ -25,8 +30,10 @@ try
     {
         for (var i = 0; i < generators.Length; i++)
         {
-            device.SetValue(i, generators[i].Next());
+            values[i] = generators[i].Next();
         }
+
+        device.PublishUpdate(CounterAddress, FirstValueAddress, values);
     }
 }
 catch (OperationCanceledException)
