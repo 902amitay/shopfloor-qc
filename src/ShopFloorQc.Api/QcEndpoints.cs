@@ -10,7 +10,7 @@ public static class QcEndpoints
     /// <summary>Map the endpoints.</summary>
     public static IEndpointRouteBuilder MapQcEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/v1").WithTags("QC");
+        var api = app.MapGroup("/api/v1").WithTags("QC").RequireAuthorization(ApiAuthentication.Policies.Viewer);
 
         api.MapGet("/devices", ListDevices)
             .WithName("ListDevices")

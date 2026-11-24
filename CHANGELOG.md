@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- API authentication (#20, part 1): JWT bearer tokens (`Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.15) with
+  `Viewer` (all reads), `QualityEngineer` and `Admin` (reserved) policies and a fallback policy that protects every
+  endpoint by default; `/health` and `/health/live` stay anonymous and status-only; 401/403 problem details; OpenAPI
+  bearer security scheme; start-up refuses incomplete token settings outside Development; `dotnet user-jwts` for
+  development tokens; compose maps required `API_JWT_*` variables and `tools/dev-token.sh` signs local test tokens.
 - Docker / docker-compose demo stack (#29): multi-stage Dockerfiles with digest-pinned base images and non-root
   users for the API, gateway, simulator and dashboard (nginx-unprivileged); `compose.yaml` with PostgreSQL,
   health checks, internal networks for Modbus and the database, and only the API and dashboard published on
