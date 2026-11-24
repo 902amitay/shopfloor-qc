@@ -172,6 +172,7 @@ public class HostingTests
     [Theory]
     [InlineData("localhost")]
     [InlineData("127.0.0.1:5080")]
+    [InlineData("[::1]:5080")]
     public async Task LoopbackHostHeader_InProduction_IsAccepted(string host)
     {
         await using var factory = new ApiFactory(new InMemoryQcStore(), "Production");
