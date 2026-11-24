@@ -19,6 +19,10 @@ Pre-release (0.x). Only the latest `main` receives fixes.
 | Gateway | Health/metrics data leaking topology | Health and metrics stay in-process (logs, `Meter`); no endpoint yet. Health data contains device names and error messages (host:port), so the future `/health` endpoint (M3) must be authenticated or reduced to status only |
 | Gateway | Misconfiguration exposing devices | Options validation on start; config via appsettings/env vars, no secrets in repo |
 | Simulator | Accidental exposure on a network | Binds to 127.0.0.1 only; dev/CI use only |
+| Web API | Unauthenticated read access to quality data | Read-only (GET only), binds to 127.0.0.1 and filters Host headers by default; authentication/authorization planned (M5 #20); do not expose it beyond a trusted network until then |
+| Web API | Injection / path tricks via route and query input | Names restricted to `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$` (regex with timeout), limits capped (5000 / 1000), time windows validated; no string-built queries |
+| Web API | Information disclosure in errors / health | Problem details without exception text or stack traces; `/health` returns status text only; OpenAPI only in Development unless enabled |
+| Web API | Resource exhaustion | Page size caps; rate limiting and request timeouts planned with M5 hardening |
 | Dashboard / API | Unauthorized access, XSS, CSRF | Planned (M5): authentication, CORS allow-list, CSP headers; React escapes output by default |
 | Supply chain | Vulnerable or malicious dependencies | Central package pinning, lockfile, Dependabot, `dotnet list package --vulnerable` and `npm audit` in CI, pinned action SHAs |
 | Secrets | Credentials committed to git | `.gitignore` for env/key files, gitleaks in CI |

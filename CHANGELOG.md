@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Web API (#12, partial): `ShopFloorQc.Api` read-only minimal API (devices, characteristics, measurements,
+  individuals-chart state with Western Electric rule hits, violations), `/health` (store readiness, status only)
+  and `/health/live`, OpenAPI document in Development, RFC 9457 problem details for errors and validation,
+  security response headers, loopback binding and host filtering by default. SignalR stream still open.
+- `ShopFloorQc.Storage`: `IQcStore` contract and `InMemoryQcStore`.
+- Gateway validates device and characteristic names against the route-safe pattern
+  `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`.
+- Dependabot: ignore semver-major for Microsoft.AspNetCore.*, Microsoft.EntityFrameworkCore* and
+  Npgsql.EntityFrameworkCore.*; group Microsoft.AspNetCore.*.
+
+### Added
 - Stale-reading detection (#30): optional per-device `UpdateCounterAddress`; polls whose device update counter
   has not changed are skipped instead of feeding repeated values to SPC. Counter wrap, missed updates and device
   restarts are handled; new metrics `shopfloorqc.gateway.polls.stale_skipped` and

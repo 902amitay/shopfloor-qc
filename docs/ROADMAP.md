@@ -31,7 +31,7 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [ ] Baseline management: persist frozen limits, manual re-baseline, limit history
 
 ### M3 - Web API + dashboard
-- [ ] ASP.NET Core Web API (characteristics, limits, measurements, violations; OpenAPI) + SignalR live stream
+- [ ] ASP.NET Core Web API (characteristics, limits, measurements, violations; OpenAPI) + SignalR live stream (#12: read-only API, chart state, /health, OpenAPI, problem details done; SignalR open)
 - [ ] Control chart component (X-bar/R) with rule-violation markers
 - [ ] Capability table from live data
 - [ ] Device status view
