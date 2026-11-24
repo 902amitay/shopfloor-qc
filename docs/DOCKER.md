@@ -24,6 +24,7 @@ proposes digest/patch updates; majors of .NET, PostgreSQL and Node move with a d
 ```bash
 cp .env.example .env
 # Replace the placeholder password, e.g.:
+# POSTGRES_PASSWORD is empty in .env.example; set it, e.g.:
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
 docker compose up -d --build --wait
 curl http://127.0.0.1:5080/health                # Healthy
@@ -33,8 +34,10 @@ docker compose down        # keep the database volume
 docker compose down -v     # also delete the database volume
 ```
 
-`.env` is git-ignored; `.env.example` contains placeholders only. Compose refuses to start when
-`POSTGRES_USER`, `POSTGRES_PASSWORD` or `POSTGRES_DB` is unset.
+`.env` is git-ignored; `.env.example` contains placeholders only, and its `POSTGRES_PASSWORD` is empty. The password is
+read only from the environment / `.env` (`${POSTGRES_PASSWORD:?...}` everywhere in `compose.yaml`), so compose refuses to
+start when `POSTGRES_USER`, `POSTGRES_PASSWORD` or `POSTGRES_DB` is unset or empty (tested, and checked in CI). The API and
+gateway connect as the database owner in this dev stack; a least-privilege role is tracked in #43.
 
 ## Hardening
 
