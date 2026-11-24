@@ -32,7 +32,7 @@ public class MeasurementChannelTests
         var channel = new MeasurementChannel(2);
         for (var i = 0; i < 5; i++)
         {
-            Assert.True(channel.Writer.TryWrite(new Measurement("drop-test", 0, i, DateTimeOffset.UnixEpoch)));
+            Assert.True(channel.Writer.TryWrite(new Measurement("drop-test", "c0", RegisterArea.Holding, 0, i, DateTimeOffset.UnixEpoch)));
         }
 
         Assert.Equal(3, channel.DroppedCount);

@@ -152,12 +152,12 @@ public class GatewaySimulatorTests
         using var reader = new FluentModbusRegisterReader(device);
         using var cts = new CancellationTokenSource(Timeout);
 
-        await Assert.ThrowsAnyAsync<Exception>(() => reader.ReadHoldingRegistersAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<Exception>(() => reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, cts.Token));
 
         using var sim = new SimulatedDevice(new IPEndPoint(IPAddress.Loopback, port));
         sim.SetValue(0, 12.34);
-        var raw = await reader.ReadHoldingRegistersAsync(cts.Token);
-        Assert.Equal(new short[] { 1234 }, raw);
+        var raw = await reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, cts.Token);
+        Assert.Equal(new ushort[] { 1234 }, raw);
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public class GatewaySimulatorTests
         var device = new DeviceOptions { Name = "ghost", Host = "nowhere.invalid", Port = 502 };
         using var reader = new FluentModbusRegisterReader(device, (_, _) => Task.FromResult(Array.Empty<IPAddress>()));
 
-        var ex = await Assert.ThrowsAsync<IOException>(() => reader.ReadHoldingRegistersAsync(CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<IOException>(() => reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, CancellationToken.None));
         Assert.Contains("did not resolve to any address", ex.Message, StringComparison.Ordinal);
     }
 }
