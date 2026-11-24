@@ -48,7 +48,8 @@ public sealed class SimulatedDevice : IDisposable
         _server.Dispose();
     }
 
-    private static int GetFreeTcpPort()
+    /// <summary>Reserve and release a free loopback TCP port.</summary>
+    public static int GetFreeTcpPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

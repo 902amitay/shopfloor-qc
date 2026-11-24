@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { capability, capabilityStatus, mean, sampleStdDev } from './spc'
+import { capability, capabilityStatus, mean, sampleStdDev, tryCapability } from './spc'
 
 describe('spc helpers', () => {
   const data = [2, 4, 4, 4, 5, 5, 7, 9]
@@ -26,5 +26,12 @@ describe('spc helpers', () => {
   it('rejects invalid input', () => {
     expect(() => mean([])).toThrow()
     expect(() => capability(data, 5, 5)).toThrow()
+  })
+
+  it('tryCapability returns null for zero variation or too few samples instead of throwing', () => {
+    expect(tryCapability([25, 25, 25, 25], 24, 26)).toBeNull()
+    expect(tryCapability([25], 24, 26)).toBeNull()
+    expect(tryCapability(data, 5, 5)).toBeNull()
+    expect(tryCapability(data, 0, 12)).toEqual(capability(data, 0, 12))
   })
 })

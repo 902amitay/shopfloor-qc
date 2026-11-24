@@ -20,9 +20,16 @@ env:
 
 jobs:
   dotnet:
-    name: .NET build & test
-    runs-on: ubuntu-latest
+    name: .NET build & test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +49,8 @@ jobs:
           if grep -q "has the following vulnerable packages" vulnerable.txt; then
             echo "::error::Vulnerable NuGet packages found"; exit 1
           fi
+      - name: Deprecated NuGet packages (report only; tracked in issue #25)
+        run: dotnet list ShopFloorQc.sln package --deprecated
 
   dashboard:
     name: Dashboard build & test

@@ -1,4 +1,4 @@
-import { capability, capabilityStatus } from './spc'
+import { capabilityStatus, tryCapability } from './spc'
 import { demoCharacteristics, type Characteristic } from './demoData'
 
 interface AppProps {
@@ -23,16 +23,16 @@ export default function App({ characteristics = demoCharacteristics }: AppProps)
         </thead>
         <tbody>
           {characteristics.map((c) => {
-            const { cp, cpk } = capability(c.samples, c.lsl, c.usl)
-            const status = capabilityStatus(cpk)
+            const result = tryCapability(c.samples, c.lsl, c.usl)
+            const status = result ? capabilityStatus(result.cpk) : 'insufficient-data'
             return (
               <tr key={c.id} data-testid={`row-${c.id}`}>
                 <td>{c.name}</td>
                 <td>{c.lsl}</td>
                 <td>{c.usl}</td>
-                <td>{cp.toFixed(2)}</td>
-                <td>{cpk.toFixed(2)}</td>
-                <td className={`status-${status}`}>{status}</td>
+                <td>{result ? result.cp.toFixed(2) : 'n/a'}</td>
+                <td>{result ? result.cpk.toFixed(2) : 'n/a'}</td>
+                <td className={`status-${status}`}>{status.replace('-', ' ')}</td>
               </tr>
             )
           })}
