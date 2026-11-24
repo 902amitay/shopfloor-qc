@@ -64,6 +64,7 @@ public class GatewayOptionsValidatorTests
     [InlineData("press 01")]
     [InlineData("../etc")]
     [InlineData("-x")]
+    [InlineData("press-01\n")]
     public void DeviceAndCharacteristicNames_MustBeRouteSafe(string name)
     {
         var o = Valid();
