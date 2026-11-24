@@ -12,6 +12,7 @@ coverage/
 # Env / secrets
 .env
 .env.*
+!.env.example
 *.pfx
 *.key
 # OS / editor

@@ -1,0 +1,83 @@
+# Docker / docker-compose demo stack (#29)
+
+`compose.yaml` runs the whole pipeline on one machine:
+
+```
+simulator --(Modbus TCP, network "plant", internal)--> gateway --(network "backend", internal)--> postgres
+                                                                                                  ^
+dashboard (static, network "frontend")                    api (networks "backend" + "frontend") --+
+```
+
+| Service | Image (built locally) | Base image (digest pinned) | User | Published on host |
+|---|---|---|---|---|
+| postgres | upstream | `postgres:17.12-alpine3.24@sha256:f9cf3e1f…d07d73` | entrypoint drops to `postgres` (uid 70) | nothing |
+| simulator | `shopfloor-qc/simulator:local` | build `mcr.microsoft.com/dotnet/sdk:10.0.404-alpine3.24@sha256:0294f285…ba7`, run `mcr.microsoft.com/dotnet/runtime:10.0.15-alpine3.24@sha256:7518aaad…188` | 1654 (`app`) | nothing |
+| gateway | `shopfloor-qc/gateway:local` | same SDK, run `dotnet/runtime:10.0.15-alpine3.24` | 1654 (`app`) | nothing |
+| api | `shopfloor-qc/api:local` | same SDK, run `mcr.microsoft.com/dotnet/aspnet:10.0.15-alpine3.24@sha256:21c3f979…930` | 1654 (`app`) | `127.0.0.1:${API_PORT:-5080}` |
+| dashboard | `shopfloor-qc/dashboard:local` | build `node:24.22.3-alpine3.24@sha256:116b800c…5f5`, run `nginxinc/nginx-unprivileged:1.30.6-alpine3.24@sha256:f5116ed4…df03` | 101 (`nginx`) | `127.0.0.1:${DASHBOARD_PORT:-5173}` |
+
+Full digests are in the Dockerfiles and `compose.yaml`. Dependabot (`docker` and `docker-compose` ecosystems)
+proposes digest/patch updates; majors of .NET, PostgreSQL and Node move with a deliberate retarget.
+
+## Quickstart
+
+```bash
+cp .env.example .env
+# Replace the placeholder password, e.g.:
+sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+docker compose up -d --build --wait
+curl http://127.0.0.1:5080/health                # Healthy
+curl http://127.0.0.1:5080/api/v1/devices        # sim-01 appears after a few seconds
+open http://127.0.0.1:5173/                      # dashboard (still demo data; live data is M3)
+docker compose down        # keep the database volume
+docker compose down -v     # also delete the database volume
+```
+
+`.env` is git-ignored; `.env.example` contains placeholders only. Compose refuses to start when
+`POSTGRES_USER`, `POSTGRES_PASSWORD` or `POSTGRES_DB` is unset.
+
+## Hardening
+
+- Multi-stage builds: SDK / Node only in the build stage; the final images contain the published output only,
+  owned by root and not writable by the runtime user.
+- Non-root runtime users (1654 for .NET images, 101 for nginx). CI fails if an image's `Config.User` is empty,
+  `root` or `0`.
+- Containers (except PostgreSQL, whose entrypoint needs to `chown` its data directory) run with a read-only root
+  file system, `cap_drop: [ALL]`, `no-new-privileges` and a small `tmpfs` on `/tmp`.
+- Networks: `plant` (simulator <-> gateway, Modbus TCP) and `backend` (PostgreSQL) are `internal: true`, so they have
+  no route outside the host and nothing on them is published. Only the API and the dashboard are published, and
+  only on `127.0.0.1`.
+- The API's start-up guard refuses non-loopback listen URLs unless `Api:AllowRemoteAccess=true`. Only the compose
+  file sets it (`Api__AllowRemoteAccess=true`), because inside a container the API has to listen on all
+  interfaces (`Urls=http://+:8080`) for the published port to reach it. `AllowedHosts` stays an explicit list
+  (`localhost;127.0.0.1;api`), so other Host headers get 400. The API still has no authentication (#20): do not
+  change the published address to `0.0.0.0` or put the stack on a shared network.
+- The simulator binds 127.0.0.1 by default; the compose file passes `--bind 0.0.0.0` because its container is only
+  on the internal `plant` network. A non-loopback bind prints a warning.
+- `.dockerignore` keeps `.git`, `.env*`, build outputs, tests and `node_modules` out of the build context.
+
+## Health checks
+
+| Service | Check |
+|---|---|
+| postgres | `pg_isready` |
+| simulator | a socket is listening on port 5020 (`/proc/net/tcp*`; the image has no Modbus client) |
+| api | `wget http://127.0.0.1:8080/health` (store readiness) |
+| gateway | the gateway writes its overall health status to `Gateway:HealthFilePath` (`/tmp/health/gateway`) on every health evaluation; healthy when the file is younger than one minute and not `Unhealthy` |
+| dashboard | `wget http://127.0.0.1:8080/healthz` (nginx) |
+
+## Licences of the base images
+
+| Image | Licence of the main component |
+|---|---|
+| postgres | PostgreSQL License |
+| mcr.microsoft.com/dotnet/{sdk,runtime,aspnet} | MIT (.NET); Alpine packages under their own licences |
+| node | MIT (Node.js); Alpine packages under their own licences |
+| nginxinc/nginx-unprivileged | BSD-2-Clause (nginx) |
+
+## CI
+
+The `compose` job in `.github/workflows/ci.yml` builds all images, checks that the runtime users are not root,
+starts the stack with `docker compose up --wait`, checks `/health`, `/health/live`, the dashboard `/healthz`, that a
+foreign Host header gets 400, that published ports are bound to 127.0.0.1 only, and that `sim-01` data reaches the
+API through PostgreSQL. It always prints `docker compose ps` / logs and removes the stack with `down -v`.

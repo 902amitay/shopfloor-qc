@@ -1,0 +1,129 @@
+# ShopFloor QC demo stack: simulator -> gateway -> PostgreSQL <- API; dashboard (static).
+# Quickstart: cp .env.example .env, set POSTGRES_PASSWORD, then `docker compose up -d --build --wait`.
+# Only the API and the dashboard are published, and only on 127.0.0.1. PostgreSQL and the simulator are reachable
+# only on internal networks. The API has no authentication yet (#20): keep it on loopback.
+name: shopfloor-qc
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+
+services:
+  postgres:
+    image: postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  simulator:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: tools/ModbusSimulator/Dockerfile
+    image: shopfloor-qc/simulator:local
+    # Binds all interfaces of the container, which is only attached to the internal "plant" network.
+    command: ["--bind", "0.0.0.0", "--port", "5020", "--interval-ms", "500", "--scenario", "shift", "--start-after", "120"]
+    networks: [plant]
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qi ':139C 00000000:0000 0A' /proc/net/tcp /proc/net/tcp6"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  api:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: src/ShopFloorQc.Api/Dockerfile
+    image: shopfloor-qc/api:local
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # appsettings.json binds 127.0.0.1:5080; inside the container listen on all interfaces, port 8080.
+      Urls: "http://+:8080"
+      # Inside the container the API must listen on all interfaces; the host only publishes it on 127.0.0.1.
+      Api__AllowRemoteAccess: "true"
+      AllowedHosts: "localhost;127.0.0.1;api"
+      Storage__Provider: Postgres
+      Storage__MigrateOnStartup: "true"
+      ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+    ports:
+      - "127.0.0.1:${API_PORT:-5080}:8080"
+    networks: [backend, frontend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  gateway:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: src/ShopFloorQc.Gateway/Dockerfile
+    image: shopfloor-qc/gateway:local
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      Gateway__HealthFilePath: /tmp/health/gateway
+      Gateway__Devices__0__Name: sim-01
+      Gateway__Devices__0__Host: simulator
+      Gateway__Devices__0__Port: "5020"
+      Storage__Provider: Postgres
+      ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+    networks: [plant, backend]
+    depends_on:
+      simulator:
+        condition: service_healthy
+      api:
+        condition: service_healthy # the API applies the database migrations
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/health/gateway -mmin -1 2>/dev/null)\" && ! grep -q '^Unhealthy' /tmp/health/gateway"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
+
+  dashboard:
+    <<: *hardening
+    build:
+      context: dashboard
+    image: shopfloor-qc/dashboard:local
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-5173}:8080"
+    networks: [frontend]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+networks:
+  plant:
+    internal: true # Modbus TCP (unauthenticated): no route outside, nothing published
+  backend:
+    internal: true # PostgreSQL: no route outside, nothing published
+  frontend: {}
+
+volumes:
+  pgdata: {}

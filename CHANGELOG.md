@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Docker / docker-compose demo stack (#29): multi-stage Dockerfiles with digest-pinned base images and non-root
+  users for the API, gateway, simulator and dashboard (nginx-unprivileged); `compose.yaml` with PostgreSQL,
+  health checks, internal networks for Modbus and the database, and only the API and dashboard published on
+  127.0.0.1; `.env.example` (placeholders only); CI `compose` job (image build + smoke test); Dependabot for
+  Docker and Compose. Simulator `--bind` option (default loopback); gateway `Gateway:HealthFilePath` health file
+  for container health checks. See docs/DOCKER.md.
 - PostgreSQL persistence (#11): `ShopFloorQc.Storage.Postgres` (EF Core 10.0.15 + Npgsql 10.0.4) with the
   `InitialSchema` migration, `Storage:Provider` / `ConnectionStrings:ShopFloorQc` configuration (env or user-secrets),
   optional `Storage:MigrateOnStartup`, and a gateway write path (bounded buffer, batching, retries, drop counters,

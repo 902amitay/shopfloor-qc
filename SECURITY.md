@@ -18,7 +18,7 @@ Pre-release (0.x). Only the latest `main` receives fixes.
 | Gateway | Malformed values (NaN/infinity float32, wrong word order) | Non-finite values are dropped and counted (`measurements.invalid`); word order is explicit per device; range plausibility checks planned (M5 #22) |
 | Gateway | Health/metrics data leaking topology | Health and metrics stay in-process (logs, `Meter`); no endpoint yet. Health data contains device names and error messages (host:port), so the future `/health` endpoint (M3) must be authenticated or reduced to status only |
 | Gateway | Misconfiguration exposing devices | Options validation on start; config via appsettings/env vars, no secrets in repo |
-| Simulator | Accidental exposure on a network | Binds to 127.0.0.1 only; dev/CI use only |
+| Simulator | Accidental exposure on a network | Binds to 127.0.0.1 by default and warns on any other `--bind`; the compose stack binds it only on the internal `plant` network; dev/CI use only |
 | Web API | Unauthenticated read access to quality data | Read-only (GET only), binds to 127.0.0.1 and filters Host headers by default; start-up refuses non-loopback `Urls` or wildcard `AllowedHosts` unless `Api:AllowRemoteAccess=true`; tests fail if appsettings.json widens either; authentication/authorization planned (M5 #20); do not expose it beyond a trusted network until then |
 | Web API | Injection / path tricks via route and query input | Names restricted to `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z` (regex with timeout; `\z` rejects a trailing newline), limits capped (5000 / 1000), time windows validated; no string-built queries |
 | Web API | Information disclosure in errors / health | Problem details without exception text or stack traces; `/health` returns status text only; OpenAPI only in Development unless enabled |
@@ -27,5 +27,8 @@ Pre-release (0.x). Only the latest `main` receives fixes.
 | Database | SQL injection | LINQ queries; the two upserts are parameterized `ExecuteSqlAsync` interpolations (hostile names tested); names validated before they reach the store |
 | Database | Unbounded growth / outage | Gateway buffer is bounded and drops oldest with counters; failed batches retried then dropped; polling never blocks on the database. Retention not yet implemented |
 | Dashboard / API | Unauthorized access, XSS, CSRF | Planned (M5): authentication, CORS allow-list, CSP headers; React escapes output by default |
+| Containers | Container escape / privilege escalation | Multi-stage images with digest-pinned bases; non-root runtime users (checked in CI); read-only root file system, `cap_drop: [ALL]`, `no-new-privileges` (PostgreSQL: `no-new-privileges` only, its entrypoint drops to uid 70) |
+| Containers | Network exposure of the demo stack | Modbus (`plant`) and PostgreSQL (`backend`) networks are `internal`; only the API and the dashboard are published, on 127.0.0.1 only (checked in CI); `Api__AllowRemoteAccess=true` is set only inside the compose file, with an explicit `AllowedHosts` list |
+| Containers | Credentials in images or git | `.env` git-ignored and excluded from the build context; `.env.example` has placeholders only and the placeholder password must be replaced; compose refuses to start without the variables; CI generates a random password per run |
 | Supply chain | Vulnerable or malicious dependencies | Central package pinning, lockfile, Dependabot, `dotnet list package --vulnerable` and `npm audit` in CI, pinned action SHAs |
 | Secrets | Credentials committed to git | `.gitignore` for env/key files, gitleaks in CI |
