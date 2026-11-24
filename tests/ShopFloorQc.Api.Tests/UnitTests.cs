@@ -46,6 +46,9 @@ public class UnitTests
     [InlineData("../x", false)]
     [InlineData("", false)]
     [InlineData("<script>", false)]
+    [InlineData("press-01\n", false)]
+    [InlineData("press-01\r\n", false)]
+    [InlineData("press-01\nx", false)]
     public void NameValidation(string name, bool valid) => Assert.Equal(valid, QueryValidation.IsValidName(name));
 
     [Fact]

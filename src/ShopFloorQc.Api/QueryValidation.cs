@@ -12,8 +12,11 @@ public static partial class QueryValidation
     /// <summary>Maximum page size for violation queries.</summary>
     public const int MaxViolationLimit = 1000;
 
-    /// <summary>Allowed device and characteristic names (same rule as the gateway configuration validator).</summary>
-    public const string NamePattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$";
+    /// <summary>
+    /// Allowed device and characteristic names (same rule as the gateway configuration validator). Anchored with
+    /// <c>\z</c>, not <c>$</c>: in .NET <c>$</c> also matches before a trailing newline.
+    /// </summary>
+    public const string NamePattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z";
 
     [GeneratedRegex(NamePattern, RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex NameRegex();

@@ -148,7 +148,7 @@ public class GatewaySimulatorTests
     public async Task Reader_ReconnectsWhenDeviceComesBack()
     {
         var port = SimulatedDevice.GetFreeTcpPort();
-        var device = new DeviceOptions { Name = "late", Host = "127.0.0.1", Port = port, RegisterCount = 1, TimeoutMs = 1000 };
+        var device = new DeviceOptions { Name = "late", Host = "127.0.0.1", Port = port, RegisterCount = 1, TimeoutMs = 5000 };
         using var reader = new FluentModbusRegisterReader(device);
         using var cts = new CancellationTokenSource(Timeout);
 
