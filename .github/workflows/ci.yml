@@ -118,6 +118,75 @@ jobs:
       - name: npm audit (fails on high/critical)
         run: npm audit --audit-level=high
 
+  compose:
+    name: Docker images & compose smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create .env from .env.example with a random password
+        run: |
+          cp .env.example .env
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$pw/" .env
+          if grep -q CHANGE_ME .env; then echo "::error::placeholder password left in .env"; exit 1; fi
+      - name: Validate compose file
+        run: docker compose config --quiet
+      - name: Build images
+        run: docker compose build --pull
+      - name: Runtime users are not root
+        run: |
+          for img in api gateway simulator dashboard; do
+            user="$(docker image inspect -f '{{.Config.User}}' "shopfloor-qc/$img:local")"
+            echo "shopfloor-qc/$img:local user=$user"
+            case "$user" in ""|root|0|0:*|root:*) echo "::error::$img runs as root"; exit 1;; esac
+          done
+      - name: Start stack (waits for all health checks)
+        run: docker compose up -d --wait --wait-timeout 240
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker compose ps
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          test "$(curl -fsS http://127.0.0.1:5080/health)" = "Healthy"
+          test "$(code http://127.0.0.1:5080/health/live)" = "200"
+          test "$(code http://127.0.0.1:5173/healthz)" = "200"
+          test "$(code http://127.0.0.1:5173/)" = "200"
+          test "$(code -H 'Host: evil.example' http://127.0.0.1:5080/health)" = "400"
+          echo "API, dashboard and host filtering OK"
+          # Published ports must be loopback-only; postgres and simulator must not be published at all.
+          docker compose port api 8080 | grep -Eq '^127\.0\.0\.1:5080$'
+          docker compose port dashboard 8080 | grep -Eq '^127\.0\.0\.1:5173$'
+          for svc in postgres simulator gateway; do
+            bindings="$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$(docker compose ps -q "$svc")")"
+            echo "$svc port bindings: $bindings"
+            case "$bindings" in "{}"|"null") ;; *) echo "::error::$svc publishes ports"; exit 1;; esac
+          done
+          ss -ltn | grep -E ':(5080|5173) ' | tee ports.txt
+          if grep -Ev '127\.0\.0\.1:(5080|5173) ' ports.txt | grep -q .; then echo "::error::non-loopback listener"; exit 1; fi
+          # End to end: simulator -> gateway -> PostgreSQL -> API.
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5080/api/v1/devices/sim-01/characteristics | grep -q '"measurementCount"'; then
+              curl -fsS http://127.0.0.1:5080/api/v1/devices; echo; echo "sim-01 data reached the API"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::no sim-01 data in the API after 60 s"; exit 1
+      - name: Compose status and logs
+        if: always()
+        run: |
+          docker compose ps -a || true
+          docker compose logs --no-color --timestamps || true
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans || true
+
   secret-scan:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest

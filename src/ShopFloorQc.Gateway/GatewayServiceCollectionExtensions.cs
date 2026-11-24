@@ -43,6 +43,7 @@ public static class GatewayServiceCollectionExtensions
             .AddCheck<ChannelHealthCheck>("channel");
         services.AddSingleton<ChannelHealthCheck>();
         services.AddSingleton<IHealthCheckPublisher, HealthStatusLogger>();
+        services.AddSingleton<IHealthCheckPublisher, HealthFilePublisher>();
         services.Configure<HealthCheckPublisherOptions>(o =>
         {
             o.Delay = TimeSpan.FromSeconds(5);

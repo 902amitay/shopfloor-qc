@@ -37,7 +37,7 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [ ] Device status view
 - [ ] Richer dashboard: control-chart history with time-range and device/line filters, drill-down to readings
 - [ ] Dashboard violations panel with live updates
-- [ ] docker-compose dev stack (simulator, gateway, Web API, database, dashboard)
+- [ ] docker-compose dev stack (simulator, gateway, Web API, database, dashboard) (#29: compose stack, non-root digest-pinned images, CI smoke test in review)
 
 ### M4 - Alerts
 - [ ] Alert model (rule, characteristic, severity, ack state)
