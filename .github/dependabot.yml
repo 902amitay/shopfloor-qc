@@ -10,10 +10,20 @@ updates:
         patterns: ["xunit*", "Microsoft.NET.Test.Sdk", "coverlet.*"]
       microsoft-extensions:
         patterns: ["Microsoft.Extensions.*"]
+      aspnetcore:
+        patterns: ["Microsoft.AspNetCore.*"]
     ignore:
       # The project targets .NET 10 (LTS). Microsoft.Extensions.* majors follow the .NET release train
       # (11.x = .NET 11, STS); take patches/minors on the 10.x line and move majors with a deliberate retarget.
       - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      # Same release train as the target framework: ASP.NET Core and EF Core majors (and the Npgsql EF Core
+      # provider, which follows EF Core majors) move together with a deliberate retarget.
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql.EntityFrameworkCore.*"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: "/dashboard"

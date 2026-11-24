@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>ShopFloorQc.Api</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Minimal API handlers are public for OpenAPI XML comments; no public API surface beyond HTTP. -->
+    <NoWarn>$(NoWarn);CA1515</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ShopFloorQc.Spc\ShopFloorQc.Spc.csproj" />
+    <ProjectReference Include="..\ShopFloorQc.Storage\ShopFloorQc.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ShopFloorQc.Api.Tests" />
+  </ItemGroup>
+</Project>

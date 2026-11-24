@@ -42,6 +42,7 @@ public sealed class RegisterMapOptions
     /// <summary>Characteristic name, unique per device, e.g. "bore-diameter-mm". Used as the SPC key.</summary>
     [Required]
     [StringLength(100, MinimumLength = 1)]
+    [RegularExpression(DeviceOptions.NamePattern, ErrorMessage = "Characteristic must be 1-100 characters: letters, digits, '.', '_' or '-', starting with a letter or digit.")]
     public string Characteristic { get; set; } = string.Empty;
 
     /// <summary>Register table (FC03 holding or FC04 input).</summary>
