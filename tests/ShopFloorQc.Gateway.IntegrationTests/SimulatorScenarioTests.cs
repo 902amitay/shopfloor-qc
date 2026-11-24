@@ -75,6 +75,9 @@ public class SimulatorScenarioTests
             RegisterCount = 2,
             UpdateCounterAddress = 0,
             Scale = 1.0 / SimulatedDevice.ScaleFactor,
+            // Generous: this test checks SPC detection, not timeouts; CI runners can stall loopback I/O for seconds
+            // while other test assemblies run in parallel.
+            TimeoutMs = 10_000,
         };
         var channel = new MeasurementChannel(1000);
         using var reader = new FluentModbusRegisterReader(device);
