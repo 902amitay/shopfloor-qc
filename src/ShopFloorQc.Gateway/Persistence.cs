@@ -152,6 +152,11 @@ public sealed partial class PersistenceService : BackgroundService
         if (final || now - _lastStatusWrite >= TimeSpan.FromMilliseconds(_options.StatusIntervalMs))
         {
             var statuses = _tracker.Snapshot();
+            if (statuses.Count == 0)
+            {
+                return;
+            }
+
             await WriteWithRetryAsync(statuses.Count, async ct =>
             {
                 foreach (var s in statuses)
