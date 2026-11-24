@@ -12,6 +12,8 @@ updates:
         patterns: ["Microsoft.Extensions.*"]
       aspnetcore:
         patterns: ["Microsoft.AspNetCore.*"]
+      efcore:
+        patterns: ["Microsoft.EntityFrameworkCore*", "Npgsql*", "dotnet-ef"]
     ignore:
       # The project targets .NET 10 (LTS). Microsoft.Extensions.* majors follow the .NET release train
       # (11.x = .NET 11, STS); take patches/minors on the 10.x line and move majors with a deliberate retarget.
@@ -24,6 +26,8 @@ updates:
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Npgsql.EntityFrameworkCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet-ef"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: "/dashboard"

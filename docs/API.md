@@ -1,9 +1,9 @@
 # Web API
 
 `src/ShopFloorQc.Api` is a read-only ASP.NET Core (.NET 10) minimal API over the QC store (`IQcStore`). The gateway
-writes measurements, frozen limits, violations and device status into the store. Until the EF Core provider
-(#11) is wired in, the API uses an in-process `InMemoryQcStore`, so it shows data only in tests or when the store is
-filled in the same process.
+writes measurements, frozen limits, violations and device status into the store. With `Storage:Provider=Postgres`
+the API reads the PostgreSQL database the gateway writes ([STORAGE.md](STORAGE.md)). The default is an in-process
+`InMemoryQcStore`, which only has data in tests.
 
 Base path `/api/v1`. JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 9457 problem details
 (`application/problem+json`); validation errors carry an `errors` object keyed by parameter.

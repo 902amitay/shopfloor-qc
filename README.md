@@ -13,10 +13,11 @@ Manufacturing quality-inspection platform: a multi-threaded **Modbus TCP gateway
 | SPC library | `src/ShopFloorQc.Spc` | Mean / sample std-dev / range, X-bar/R control limits (n = 2..10), individuals (I-MR) limits, Cp/Cpk, Western Electric rules 1-4 |
 | Gateway | `src/ShopFloorQc.Gateway` | .NET 10 worker: one polling task per device (FluentModbus TCP client, async connect with timeouts), per-device register maps (holding FC03 / input FC04, int16 / uint16 / float32, scale + offset, named characteristics), stale-reading detection, bounded `Channel<T>`, a single SPC consumer with frozen baseline limits, capped exponential backoff, fault isolation per device, health checks and metrics, validated configuration |
 | Storage contract | `src/ShopFloorQc.Storage` | `IQcStore` boundary between gateway (writer) and API (reader): measurements, frozen limits, violations, device status; in-memory implementation |
+| PostgreSQL store | `src/ShopFloorQc.Storage.Postgres` | EF Core 10 + Npgsql `IQcStore`, migrations, gateway write path with bounded buffer, batching and retries ([docs/STORAGE.md](docs/STORAGE.md)) |
 | Web API | `src/ShopFloorQc.Api` | Read-only ASP.NET Core minimal API: devices, characteristics, measurements, individuals-chart state with rule hits, violations; `/health` and `/health/live`; OpenAPI (dev); RFC 9457 problem details; input validation ([docs/API.md](docs/API.md)) |
 | Simulator | `tools/ModbusSimulator` | Modbus TCP slave (FluentModbus server) with update counter and scenarios (steady, drift, shift, noise bursts, disconnects); used by integration tests and local dev ([docs/SIMULATOR.md](docs/SIMULATOR.md)) |
 | Dashboard | `dashboard/` | React + Vite + TypeScript; capability table on demo data (live data in a later milestone) |
-| Tests | `tests/` | xUnit unit tests (SPC, gateway services), gateway <-> simulator integration tests over real loopback TCP, Web API integration tests with `WebApplicationFactory`; Vitest for the dashboard. CI runs .NET on Linux and Windows |
+| Tests | `tests/` | xUnit unit tests (SPC, gateway services), gateway <-> simulator integration tests over real loopback TCP, Web API integration tests with `WebApplicationFactory`; store contract, migration and gateway -> PostgreSQL -> API tests against PostgreSQL 17; Vitest for the dashboard. CI runs .NET on Linux and Windows |
 
 Out of scope for the MVP: writing to devices (the gateway is read-only), PLC programming, ERP/MES integration.
 
@@ -39,7 +40,7 @@ flowchart LR
 
     LIB["ShopFloorQc.Spc<br/>X-bar/R, I-MR, Cp/Cpk, WE 1-4"]
     API["ASP.NET Core Web API<br/>(read-only; SignalR planned)"]
-    DB[("SQL Server / PostgreSQL<br/>EF Core (milestone M2)")]
+    DB[("PostgreSQL<br/>EF Core + Npgsql")]
     UI["React dashboard"]
 
     D1 -- "FC03 holding / FC04 input registers" --> P1
