@@ -1,3 +1,107 @@
-# shopfloor-qc
+# ShopFloor QC
 
-Manufacturing quality-inspection platform (work in progress).
+Manufacturing quality-inspection platform: a multi-threaded **Modbus TCP gateway** that polls shop-floor devices, a **.NET statistical process control (SPC) library**, and a **React dashboard** for capability and control-chart status.
+
+> **Status:** initial skeleton (MVP in progress). Not production-ready. See [docs/ROADMAP.md](docs/ROADMAP.md).
+>
+> **License:** MIT is *proposed* (see [LICENSE](LICENSE)); pending owner approval before any public release.
+
+## Scope
+
+| Component | Path | What it does today |
+|---|---|---|
+| SPC library | `src/ShopFloorQc.Spc` | Mean / sample std-dev / range, X-bar/R control limits (n = 2..10), Cp/Cpk, Western Electric rules 1-4 |
+| Gateway | `src/ShopFloorQc.Gateway` | .NET 8 worker: one polling task per device (FluentModbus TCP client), bounded `Channel<T>` to a single SPC consumer, exponential backoff, fault isolation per device |
+| Simulator | `tools/ModbusSimulator` | Modbus TCP slave (FluentModbus server) with normally distributed measurements; used by integration tests and local dev |
+| Dashboard | `dashboard/` | React + Vite + TypeScript; capability table on demo data (live data in a later milestone) |
+| Tests | `tests/` | xUnit unit tests (SPC) and gateway <-> simulator integration tests over real loopback TCP; Vitest for the dashboard |
+
+Out of scope for the MVP: writing to devices (the gateway is read-only), PLC programming, ERP/MES integration.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph OT["OT network (isolated)"]
+        D1["Device / PLC 1<br/>Modbus TCP"]
+        D2["Device / PLC N<br/>Modbus TCP"]
+        SIM["ModbusSimulator<br/>(dev / CI)"]
+    end
+
+    subgraph GW["ShopFloorQc.Gateway (.NET 8 worker)"]
+        P1["DevicePoller 1<br/>(own task + client)"]
+        P2["DevicePoller N"]
+        CH[["Bounded Channel&lt;Measurement&gt;<br/>DropOldest"]]
+        SPC["SpcMonitorService<br/>rolling window + WE rules"]
+    end
+
+    LIB["ShopFloorQc.Spc<br/>X-bar/R, Cp/Cpk, WE 1-4"]
+    API["REST/SignalR API<br/>(milestone M3)"]
+    UI["React dashboard"]
+
+    D1 -- "FC03 read holding registers" --> P1
+    D2 --> P2
+    SIM -.-> P1
+    P1 --> CH
+    P2 --> CH
+    CH --> SPC
+    SPC --> LIB
+    SPC -.-> API
+    API -.-> UI
+```
+
+Design notes:
+
+- **One task and one Modbus client per device.** FluentModbus clients are not thread-safe, so each poller owns its client; devices are polled in parallel and a dead device only backs itself off (2x up to 30 s).
+- **Back-pressure.** Pollers write to a bounded channel (`DropOldest`), so a slow consumer can never exhaust memory.
+- **Read-only by design.** The gateway only issues read function codes; there is no write path to devices.
+- **Testable time.** Pollers take a `TimeProvider`.
+
+## Quickstart
+
+Prerequisites: .NET SDK 8.0.4xx, Node.js 20+ (CI uses 24).
+
+```bash
+# .NET: build and run all tests (unit + integration against an in-process simulator)
+dotnet test ShopFloorQc.sln
+
+# Run the simulator (binds 127.0.0.1:5020) and the gateway in two terminals
+dotnet run --project tools/ModbusSimulator -- --port 5020 --registers 4
+dotnet run --project src/ShopFloorQc.Gateway
+
+# Dashboard
+cd dashboard
+npm ci
+npm test
+npm run dev
+```
+
+Gateway configuration lives in `src/ShopFloorQc.Gateway/appsettings.json` (section `Gateway`). Override per environment with environment variables, e.g. `Gateway__Devices__0__Host=10.0.0.15`. Do not commit real plant addresses.
+
+## SPC reference
+
+| Function | Formula |
+|---|---|
+| X-bar chart | CL = X̿, UCL/LCL = X̿ ± A2·R̄ |
+| R chart | CL = R̄, UCL = D4·R̄, LCL = D3·R̄ |
+| Sigma (within) | R̄ / d2 |
+| Cp | (USL − LSL) / 6σ |
+| Cpk | min(USL − μ, μ − LSL) / 3σ |
+| WE rule 1 | 1 point beyond 3σ |
+| WE rule 2 | 2 of 3 consecutive beyond 2σ, same side |
+| WE rule 3 | 4 of 5 consecutive beyond 1σ, same side |
+| WE rule 4 | 8 consecutive on one side of CL |
+
+Constants A2, D3, D4, d2 are the standard tabulated values for n = 2..10.
+
+## Roadmap
+
+MVP (6-7 weeks): gateway hardening, SPC completeness, dashboard with live data, alerting, security hardening. Details and the issue plan: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Security
+
+Modbus TCP has no authentication or encryption. See [SECURITY.md](SECURITY.md) for the threat model summary and how to report issues.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
