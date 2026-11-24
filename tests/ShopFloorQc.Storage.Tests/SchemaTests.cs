@@ -163,6 +163,24 @@ public class StorageRegistrationTests
         Assert.Equal(3, references.Count); // postgres service + api and gateway connection strings
         Assert.All(references, m => Assert.StartsWith("${POSTGRES_PASSWORD:?", m.Groups["value"].Value, StringComparison.Ordinal));
 
+        // No literal credential under any key either (e.g. "PGPASSWORD: hunter2", "- DB_PASSWD=x", "API_SECRET: x"):
+        // every key that names a password/secret must take its value from a required variable.
+        var credentialKey = new System.Text.RegularExpressions.Regex(
+            @"^\s*(?:-\s*)?[""']?(?<key>[A-Za-z0-9_.-]*(?:pass|pwd|psw|secret)[A-Za-z0-9_.-]*)[""']?\s*[:=]\s*(?<value>.*)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var credentialLines = compose.Split('\n')
+            .Where(l => !l.TrimStart().StartsWith('#'))
+            .Select(l => credentialKey.Match(l.TrimEnd('\r')))
+            .Where(m => m.Success)
+            .ToList();
+        Assert.NotEmpty(credentialLines); // POSTGRES_PASSWORD itself
+        Assert.All(credentialLines, m =>
+        {
+            var value = m.Groups["value"].Value.Trim().Trim('"', '\'');
+            Assert.True(value.StartsWith("${", StringComparison.Ordinal) && value.Contains(":?", StringComparison.Ordinal),
+                $"compose key '{m.Groups["key"].Value}' must use a required variable (${{VAR:?...}}), not a literal value");
+        });
+
         // The committed example leaves the password empty, so copying it unchanged cannot start the stack.
         Assert.Contains("POSTGRES_PASSWORD=", example);
         Assert.DoesNotContain(example, l => l.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal) && l.Length > "POSTGRES_PASSWORD=".Length);

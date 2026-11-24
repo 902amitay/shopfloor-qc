@@ -136,6 +136,14 @@ Gateway configuration lives in `src/ShopFloorQc.Gateway/appsettings.json` (secti
 
 Constants A2, D3, D4, d2 are the standard tabulated values for n = 2..10.
 
+## Known limitations
+
+- The Web API is read-only and **unauthenticated** (#20); it binds to loopback by default and refuses non-loopback binds unless explicitly allowed. No rate limiting or request timeouts yet (#41).
+- The SignalR live stream is not implemented (rest of #12); the dashboard still shows demo data.
+- No data retention or partitioning for measurements and violations (#42).
+- The hosts and the compose stack connect to PostgreSQL as the database owner; a least-privilege role is #43.
+- Some gateway/simulator integration tests depend on wall-clock thresholds and occasionally fail on loaded CI runners (#44).
+
 ## Roadmap
 
 MVP (6-7 weeks): gateway hardening, SPC completeness with EF Core SQL persistence, ASP.NET Core Web API, a richer React dashboard with live data, alerting, Docker/docker-compose and security hardening. Details and the issue plan: [docs/ROADMAP.md](docs/ROADMAP.md).

@@ -23,8 +23,7 @@ proposes digest/patch updates; majors of .NET, PostgreSQL and Node move with a d
 
 ```bash
 cp .env.example .env
-# Replace the placeholder password, e.g.:
-# POSTGRES_PASSWORD is empty in .env.example; set it, e.g.:
+# POSTGRES_PASSWORD is empty in .env.example and compose refuses to start until you set it, e.g.:
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
 docker compose up -d --build --wait
 curl http://127.0.0.1:5080/health                # Healthy
@@ -77,6 +76,13 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
 | mcr.microsoft.com/dotnet/{sdk,runtime,aspnet} | MIT (.NET); Alpine packages under their own licences |
 | node | MIT (Node.js); Alpine packages under their own licences |
 | nginxinc/nginx-unprivileged | BSD-2-Clause (nginx) |
+
+## Known limitations
+
+- The API has no authentication (#20) and no rate limiting or request timeouts (#41): keep it on 127.0.0.1.
+- The database grows without bound; retention and partitioning are #42.
+- The API and gateway connect as the database owner; a least-privilege role is #43.
+- No image vulnerability scanning or container resource limits yet.
 
 ## CI
 
