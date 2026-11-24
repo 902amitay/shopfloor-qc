@@ -4,6 +4,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Minimal API handlers are public for OpenAPI XML comments; no public API surface beyond HTTP. -->
     <NoWarn>$(NoWarn);CA1515</NoWarn>
+    <!-- dotnet user-secrets (Development only) for ConnectionStrings:ShopFloorQc -->
+    <UserSecretsId>shopfloorqc-api</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
@@ -11,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ShopFloorQc.Spc\ShopFloorQc.Spc.csproj" />
     <ProjectReference Include="..\ShopFloorQc.Storage\ShopFloorQc.Storage.csproj" />
+    <ProjectReference Include="..\ShopFloorQc.Storage.Postgres\ShopFloorQc.Storage.Postgres.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ShopFloorQc.Api.Tests" />

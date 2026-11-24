@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using ShopFloorQc.Storage;
+using ShopFloorQc.Storage.Postgres;
 
 namespace ShopFloorQc.Api;
 
@@ -18,8 +19,12 @@ public static class ApiHost
         services.AddOpenApi();
         services.AddHealthChecks().AddCheck<StoreHealthCheck>("store", tags: ["ready"]);
 
-        // Storage provider: the in-memory store is the default until the EF Core provider is configured.
-        services.AddSingleton<IQcStore, InMemoryQcStore>();
+        // Storage:Provider = InMemory (default) or Postgres (ConnectionStrings:ShopFloorQc from env/user-secrets).
+        var provider = services.AddQcStorage(builder.Configuration, StorageProvider.InMemory);
+        if (provider == StorageProvider.None)
+        {
+            throw new InvalidOperationException("The API needs a store: set Storage:Provider to InMemory or Postgres.");
+        }
         return builder;
     }
 
