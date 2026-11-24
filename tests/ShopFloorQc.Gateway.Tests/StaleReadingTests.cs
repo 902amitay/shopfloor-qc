@@ -10,7 +10,8 @@ public class StaleReadingTests
     {
         private int _next;
 
-        public Task<short[]> ReadHoldingRegistersAsync(CancellationToken cancellationToken) => Task.FromResult(blocks[_next++]);
+        public Task<ushort[]> ReadRegistersAsync(RegisterArea area, int startAddress, int count, CancellationToken cancellationToken)
+            => Task.FromResult(blocks[_next++].Select(v => unchecked((ushort)v)).ToArray());
 
         public void Dispose()
         {

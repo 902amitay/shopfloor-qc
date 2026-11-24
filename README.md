@@ -11,8 +11,8 @@ Manufacturing quality-inspection platform: a multi-threaded **Modbus TCP gateway
 | Component | Path | What it does today |
 |---|---|---|
 | SPC library | `src/ShopFloorQc.Spc` | Mean / sample std-dev / range, X-bar/R control limits (n = 2..10), individuals (I-MR) limits, Cp/Cpk, Western Electric rules 1-4 |
-| Gateway | `src/ShopFloorQc.Gateway` | .NET 10 worker: one polling task per device (FluentModbus TCP client, async connect with timeouts), bounded `Channel<T>` with a dropped-measurement counter, a single SPC consumer with frozen baseline limits, exponential backoff, fault isolation per device, validated configuration |
-| Simulator | `tools/ModbusSimulator` | Modbus TCP slave (FluentModbus server) with normally distributed measurements; used by integration tests and local dev |
+| Gateway | `src/ShopFloorQc.Gateway` | .NET 10 worker: one polling task per device (FluentModbus TCP client, async connect with timeouts), per-device register maps (holding FC03 / input FC04, int16 / uint16 / float32, scale + offset, named characteristics), stale-reading detection, bounded `Channel<T>`, a single SPC consumer with frozen baseline limits, capped exponential backoff, fault isolation per device, health checks and metrics, validated configuration |
+| Simulator | `tools/ModbusSimulator` | Modbus TCP slave (FluentModbus server) with update counter and scenarios (steady, drift, shift, noise bursts, disconnects); used by integration tests and local dev ([docs/SIMULATOR.md](docs/SIMULATOR.md)) |
 | Dashboard | `dashboard/` | React + Vite + TypeScript; capability table on demo data (live data in a later milestone) |
 | Tests | `tests/` | xUnit unit tests (SPC, gateway services) and gateway <-> simulator integration tests over real loopback TCP; Vitest for the dashboard. CI runs .NET on Linux and Windows |
 
@@ -40,7 +40,7 @@ flowchart LR
     DB[("SQL Server / PostgreSQL<br/>EF Core (milestone M2)")]
     UI["React dashboard"]
 
-    D1 -- "FC03 read holding registers" --> P1
+    D1 -- "FC03 holding / FC04 input registers" --> P1
     D2 --> P2
     SIM -.-> P1
     P1 --> CH
@@ -54,12 +54,14 @@ flowchart LR
 
 Design notes:
 
-- **One task and one Modbus client per device.** FluentModbus clients are not thread-safe, so each poller owns its client; devices are polled in parallel and a dead device only backs itself off (2x up to 30 s).
+- **One task and one Modbus client per device.** FluentModbus clients are not thread-safe, so each poller owns its client; devices are polled in parallel and a dead device only backs itself off (poll interval, doubling up to `MaxBackoffMs`, default 30 s). The connection is dropped after any error and re-established on the next attempt.
+- **Register maps.** Each device lists its characteristics (name, area, address, data type, scale, offset). Adjacent registers of the same area are merged into one request (max 125 registers); gaps are never bridged because devices often reject unmapped addresses. Without a map the legacy `StartAddress`/`RegisterCount`/`Scale` block of int16 holding registers is used (characteristics `HR{address}`). SPC state is kept per (device, characteristic).
 - **Back-pressure.** Pollers write to a bounded channel (`DropOldest`), so a slow consumer can never exhaust memory. Every drop is counted (`shopfloorqc.gateway.measurements.dropped` metric) and logged on the first drop and every 1000th.
 - **Frozen SPC limits.** For each register the first `SpcBaselineSize` readings (default 25, minimum 8) establish individuals-chart limits (center = mean, sigma = MR-bar / 1.128). Later readings are tested against those frozen limits, so an outlier or a sustained shift cannot inflate its own sigma and hide itself. Re-baselining is planned (M2).
 - **Stale readings (#30).** Polling faster than a device refreshes would feed repeated values to SPC and shrink sigma. With `UpdateCounterAddress` set, the gateway reads a device-maintained update counter in the same Modbus response and skips polls whose counter has not changed; see [docs/STALE-READINGS.md](docs/STALE-READINGS.md). The simulator exposes the counter at HR0 and the measurements at HR1..HRn.
 - **Read-only by design.** The gateway only issues read function codes; there is no write path to devices.
-- **Testable time.** Pollers take a `TimeProvider`.
+- **Health and metrics.** Health checks `devices` (fresh data within `StaleAfterMs`, default max(5 polls, 10 s); Degraded when some devices are stale or failing, Unhealthy when all are) and `channel` (Degraded at 80 % fill or new drops). Status changes are logged; an HTTP `/health` endpoint arrives with the Web API (M3). Metrics on meter `ShopFloorQc.Gateway`: `poll.duration` (s, outcome ok/stale/error), `poll.errors` (error.type), `polls.stale_skipped`, `device.updates_missed`, `measurements.dropped`, `measurements.invalid`, gauges `channel.depth` and `devices.connected` (all prefixed `shopfloorqc.gateway.`).
+- **Testable time.** Pollers and health checks take a `TimeProvider`; backoff is tested with `FakeTimeProvider`.
 
 ## Quickstart
 
@@ -80,7 +82,22 @@ npm test
 npm run dev
 ```
 
-Gateway configuration lives in `src/ShopFloorQc.Gateway/appsettings.json` (section `Gateway`). Override per environment with environment variables, e.g. `Gateway__Devices__0__Host=10.0.0.15`. Do not commit real plant addresses.
+Gateway configuration lives in `src/ShopFloorQc.Gateway/appsettings.json` (section `Gateway`). A device with a register map:
+
+```json
+{
+  "Name": "cmm-01", "Host": "127.0.0.1", "Port": 5020, "PollIntervalMs": 500, "MaxBackoffMs": 30000,
+  "WordOrder": "HighWordFirst",
+  "UpdateCounterArea": "Input", "UpdateCounterAddress": 0,
+  "Registers": [
+    { "Characteristic": "bore-diameter-mm", "Area": "Input",   "Address": 1, "DataType": "Float32" },
+    { "Characteristic": "surface-temp-c",   "Area": "Input",   "Address": 3, "DataType": "Int16", "Scale": 0.1 },
+    { "Characteristic": "spindle-rpm",      "Area": "Holding", "Address": 0, "DataType": "UInt16" }
+  ]
+}
+```
+
+ Override per environment with environment variables, e.g. `Gateway__Devices__0__Host=10.0.0.15`. Do not commit real plant addresses.
 
 ## SPC reference
 

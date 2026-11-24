@@ -13,6 +13,18 @@ public sealed partial class PollingService : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<PollingService> _logger;
+    private readonly DeviceStatusTracker _tracker;
+
+    /// <summary>Create the service with its own status tracker.</summary>
+    public PollingService(
+        IOptions<GatewayOptions> options,
+        IRegisterReaderFactory readerFactory,
+        MeasurementChannel channel,
+        TimeProvider time,
+        ILoggerFactory loggerFactory)
+        : this(options, readerFactory, channel, time, loggerFactory, new DeviceStatusTracker(time))
+    {
+    }
 
     /// <summary>Create the service.</summary>
     public PollingService(
@@ -20,8 +32,10 @@ public sealed partial class PollingService : BackgroundService
         IRegisterReaderFactory readerFactory,
         MeasurementChannel channel,
         TimeProvider time,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        DeviceStatusTracker tracker)
     {
+        _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         _options = options.Value;
@@ -31,6 +45,9 @@ public sealed partial class PollingService : BackgroundService
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<PollingService>();
     }
+
+    /// <summary>Per-device polling status.</summary>
+    public DeviceStatusTracker Status => _tracker;
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -47,7 +64,7 @@ public sealed partial class PollingService : BackgroundService
 
             var tasks = _options.Devices.Select((device, i) =>
             {
-                var poller = new DevicePoller(device, readers[i], _channel.Writer, _time, _loggerFactory.CreateLogger($"{typeof(DevicePoller).FullName}.{device.Name}"));
+                var poller = new DevicePoller(device, readers[i], _channel.Writer, _time, _loggerFactory.CreateLogger($"{typeof(DevicePoller).FullName}.{device.Name}"), _tracker.For(device.Name));
                 return Task.Run(() => poller.RunAsync(stoppingToken), stoppingToken);
             });
             await Task.WhenAll(tasks).ConfigureAwait(false);

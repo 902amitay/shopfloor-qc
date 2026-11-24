@@ -13,12 +13,12 @@ public class SpcMonitorServiceTests
     private static SpcMonitorService Monitor(int baselineSize) =>
         new(new MeasurementChannel(16), Options.Create(new GatewayOptions { SpcBaselineSize = baselineSize }), NullLogger<SpcMonitorService>.Instance);
 
-    private static List<RuleViolation> Feed(SpcMonitorService monitor, IEnumerable<double> values, string device = "dev", int address = 0)
+    private static List<RuleViolation> Feed(SpcMonitorService monitor, IEnumerable<double> values, string device = "dev", string characteristic = "c0")
     {
         var all = new List<RuleViolation>();
         foreach (var v in values)
         {
-            all.AddRange(monitor.Process(new Measurement(device, address, v, DateTimeOffset.UnixEpoch)));
+            all.AddRange(monitor.Process(new Measurement(device, characteristic, RegisterArea.Holding, 0, v, DateTimeOffset.UnixEpoch)));
         }
 
         return all;
@@ -41,15 +41,15 @@ public class SpcMonitorServiceTests
     {
         var monitor = Monitor(8);
         Assert.Empty(Feed(monitor, InControl.Take(7)));
-        Assert.Null(monitor.GetLimits("dev", 0));
+        Assert.Null(monitor.GetLimits("dev", "c0"));
 
         Feed(monitor, InControl.Skip(7).Take(1));
-        var limits = monitor.GetLimits("dev", 0);
+        var limits = monitor.GetLimits("dev", "c0");
         Assert.NotNull(limits);
         Assert.Equal(IndividualsChart.Compute(InControl.Take(8).ToArray()), limits);
 
         Feed(monitor, new[] { 30.0, 30.0, 30.0 });
-        Assert.Equal(limits, monitor.GetLimits("dev", 0)); // frozen: later readings never move the limits
+        Assert.Equal(limits, monitor.GetLimits("dev", "c0")); // frozen: later readings never move the limits
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public class SpcMonitorServiceTests
     {
         var monitor = Monitor(10);
         Feed(monitor, InControl);
-        var sigma = monitor.GetLimits("dev", 0)!.Sigma;
+        var sigma = monitor.GetLimits("dev", "c0")!.Sigma;
 
         // 30 consecutive readings shifted by +5 sigma: every one of them must be flagged, including the last.
         var shifted = Enumerable.Range(0, 30).Select(i => 25.0 + (5 * sigma) + (i % 2 == 0 ? 0.001 : -0.001)).ToArray();
@@ -73,7 +73,7 @@ public class SpcMonitorServiceTests
     {
         var monitor = Monitor(10);
         Feed(monitor, InControl);
-        var limits = monitor.GetLimits("dev", 0)!;
+        var limits = monitor.GetLimits("dev", "c0")!;
 
         var violations = Feed(monitor, Enumerable.Repeat(limits.Center + (0.5 * limits.Sigma), 8));
 
@@ -85,20 +85,20 @@ public class SpcMonitorServiceTests
     {
         var monitor = Monitor(8);
         Assert.Empty(Feed(monitor, Enumerable.Repeat(25.0, 20)));
-        Assert.Null(monitor.GetLimits("dev", 0));
+        Assert.Null(monitor.GetLimits("dev", "c0"));
 
         Feed(monitor, new[] { 25.1 }); // first variation in the sliding baseline window
-        Assert.True(monitor.GetLimits("dev", 0)!.Sigma > 0);
+        Assert.True(monitor.GetLimits("dev", "c0")!.Sigma > 0);
     }
 
     [Fact]
     public void Characteristics_AreTrackedIndependently()
     {
         var monitor = Monitor(8);
-        Feed(monitor, InControl.Take(8), "a", 0);
-        Assert.NotNull(monitor.GetLimits("a", 0));
-        Assert.Null(monitor.GetLimits("a", 1));
-        Assert.Null(monitor.GetLimits("b", 0));
-        Assert.Empty(Feed(monitor, new[] { 26.0 }, "b", 0)); // b is still in its baseline phase
+        Feed(monitor, InControl.Take(8), "a", "c0");
+        Assert.NotNull(monitor.GetLimits("a", "c0"));
+        Assert.Null(monitor.GetLimits("a", "c1"));
+        Assert.Null(monitor.GetLimits("b", "c0"));
+        Assert.Empty(Feed(monitor, new[] { 26.0 }, "b", "c0")); // b is still in its baseline phase
     }
 }

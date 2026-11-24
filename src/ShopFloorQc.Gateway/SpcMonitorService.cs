@@ -6,7 +6,7 @@ using ShopFloorQc.Spc;
 namespace ShopFloorQc.Gateway;
 
 /// <summary>
-/// Single consumer of the measurement channel. Per (device, register) it runs a two-phase individuals chart:
+/// Single consumer of the measurement channel. Per (device, characteristic) it runs a two-phase individuals chart:
 /// <list type="number">
 /// <item>Baseline (Phase I): the first <see cref="GatewayOptions.SpcBaselineSize"/> readings establish frozen
 /// limits (center = mean, sigma = MR-bar / 1.128). A zero-variation baseline is not accepted; the window slides
@@ -24,7 +24,7 @@ public sealed partial class SpcMonitorService : BackgroundService
     private readonly MeasurementChannel _channel;
     private readonly int _baselineSize;
     private readonly ILogger<SpcMonitorService> _logger;
-    private readonly Dictionary<(string Device, int Address), CharacteristicState> _states = new();
+    private readonly Dictionary<(string Device, string Characteristic), CharacteristicState> _states = new();
 
     /// <summary>Create the service.</summary>
     public SpcMonitorService(MeasurementChannel channel, IOptions<GatewayOptions> options, ILogger<SpcMonitorService> logger)
@@ -44,7 +44,7 @@ public sealed partial class SpcMonitorService : BackgroundService
             {
                 foreach (var violation in Process(m))
                 {
-                    LogViolation(_logger, violation.Rule, m.Device, m.Address, m.Value);
+                    LogViolation(_logger, violation.Rule, m.Device, m.Characteristic, m.Value);
                 }
             }
         }
@@ -56,11 +56,11 @@ public sealed partial class SpcMonitorService : BackgroundService
 
     /// <summary>
     /// Add a measurement and return the violations completed by it. <see cref="RuleViolation.Index"/> is the
-    /// 0-based sequence number of the measurement for its (device, register), baseline readings included.
+    /// 0-based sequence number of the measurement for its (device, characteristic), baseline readings included.
     /// </summary>
     internal IReadOnlyList<RuleViolation> Process(Measurement m)
     {
-        var key = (m.Device, m.Address);
+        var key = (m.Device, m.Characteristic);
         if (!_states.TryGetValue(key, out var state))
         {
             state = new CharacteristicState();
@@ -78,7 +78,7 @@ public sealed partial class SpcMonitorService : BackgroundService
                 {
                     state.Limits = limits;
                     state.Baseline.Clear();
-                    LogBaseline(_logger, m.Device, m.Address, limits.Center, limits.Sigma);
+                    LogBaseline(_logger, m.Device, m.Characteristic, limits.Center, limits.Sigma);
                 }
                 else
                 {
@@ -104,14 +104,14 @@ public sealed partial class SpcMonitorService : BackgroundService
     }
 
     /// <summary>Frozen limits for a characteristic, or null while the baseline is still being collected.</summary>
-    internal IndividualsLimits? GetLimits(string device, int address)
-        => _states.TryGetValue((device, address), out var state) ? state.Limits : null;
+    internal IndividualsLimits? GetLimits(string device, string characteristic)
+        => _states.TryGetValue((device, characteristic), out var state) ? state.Limits : null;
 
-    [LoggerMessage(EventId = 2000, Level = LogLevel.Warning, Message = "SPC {Rule} on {Device}:{Address} (value {Value})")]
-    private static partial void LogViolation(ILogger logger, WesternElectricRule rule, string device, int address, double value);
+    [LoggerMessage(EventId = 2000, Level = LogLevel.Warning, Message = "SPC {Rule} on {Device}/{Characteristic} (value {Value})")]
+    private static partial void LogViolation(ILogger logger, WesternElectricRule rule, string device, string characteristic, double value);
 
-    [LoggerMessage(EventId = 2001, Level = LogLevel.Information, Message = "SPC baseline established for {Device}:{Address}: center {Center}, sigma {Sigma}")]
-    private static partial void LogBaseline(ILogger logger, string device, int address, double center, double sigma);
+    [LoggerMessage(EventId = 2001, Level = LogLevel.Information, Message = "SPC baseline established for {Device}/{Characteristic}: center {Center}, sigma {Sigma}")]
+    private static partial void LogBaseline(ILogger logger, string device, string characteristic, double center, double sigma);
 
     private sealed class CharacteristicState
     {

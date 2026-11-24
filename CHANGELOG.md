@@ -11,6 +11,24 @@ All notable changes to this project are documented here. The format follows [Kee
   `shopfloorqc.gateway.device.updates_missed`; warning when the counter is frozen. The simulator now publishes an
   update counter at HR0 and measurements at HR1..HRn (`SimulatedDevice.PublishUpdate`). See docs/STALE-READINGS.md.
 - Validator: block must not run past address 65535.
+- M1 Gateway:
+  - Per-device register maps (#2): named characteristics with area, address, data type (int16, uint16, float32
+    with configurable word order), scale and offset; adjacent registers merged into reads of at most 125
+    registers; validation of duplicates, overlaps and address range. SPC state is now keyed by
+    (device, characteristic). Legacy `StartAddress`/`RegisterCount`/`Scale` still works.
+  - Input registers, FC04 (#3), including an update counter in the input table.
+  - Reconnect/backoff (#4): `ExponentialBackoff` with configurable `MaxBackoffMs`; tests with `FakeTimeProvider`
+    and against a simulator that goes offline or drops connections.
+  - Health checks and metrics (#5): `devices` and `channel` health checks with a status-change logger;
+    poll duration/error/invalid-value metrics and channel-depth / connected-devices gauges; per-device status
+    (`DeviceStatusTracker`).
+  - Simulator scenarios (#6): steady, drift, shift, noise-burst, disconnect (`ScenarioGenerator`, CLI `--scenario`).
+
+### Changed
+- Modbus client now decodes registers big-endian (the Modbus convention); the simulator stores registers
+  big-endian. Previously both sides used little-endian, which only worked against the simulator.
+- `IRegisterReader.ReadHoldingRegistersAsync()` replaced by `ReadRegistersAsync(area, start, count)` returning `ushort[]`.
+- `Measurement` now carries `Characteristic` and `Area`.
 
 ### Added
 - Initial skeleton (GHI-003):
