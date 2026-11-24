@@ -134,3 +134,32 @@ public sealed partial class HealthStatusLogger : IHealthCheckPublisher
     [LoggerMessage(EventId = 3001, Level = LogLevel.Warning, Message = "Gateway health: {Status}. {Details}")]
     private static partial void LogNotHealthy(ILogger logger, HealthStatus status, string details);
 }
+
+/// <summary>
+/// Writes the overall health status and time to <see cref="GatewayOptions.HealthFilePath"/> on every publish
+/// (status word only, no details). Written via a temporary file and a rename, so readers never see a partial line.
+/// </summary>
+public sealed class HealthFilePublisher(IOptions<GatewayOptions> options, TimeProvider time) : IHealthCheckPublisher
+{
+    /// <inheritdoc />
+    public async Task PublishAsync(HealthReport report, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var path = options.Value.HealthFilePath;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var temp = path + ".tmp";
+        var line = $"{report.Status} {time.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture)}\n";
+        await File.WriteAllTextAsync(temp, line, cancellationToken).ConfigureAwait(false);
+        File.Move(temp, path, overwrite: true);
+    }
+}

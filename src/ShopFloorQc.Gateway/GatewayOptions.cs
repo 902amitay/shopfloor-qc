@@ -21,6 +21,12 @@ public sealed class GatewayOptions
     /// </summary>
     [Range(8, 10_000)]
     public int SpcBaselineSize { get; set; } = 25;
+
+    /// <summary>
+    /// Optional file that receives the overall health status ("Healthy 2026-...") on every health publish (every 15 s),
+    /// for container health checks; the gateway has no HTTP endpoint. Unset = no file.
+    /// </summary>
+    public string? HealthFilePath { get; set; }
 }
 
 /// <summary>One Modbus TCP device (slave) to poll.</summary>

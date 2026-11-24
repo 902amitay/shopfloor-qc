@@ -1,7 +1,7 @@
 # Modbus simulator
 
 `tools/ModbusSimulator` is a loopback-only Modbus TCP slave used for local development and by the integration
-tests (`SimulatedDevice`, in-process). Modbus TCP has no authentication: never bind it to a network interface.
+tests (`SimulatedDevice`, in-process). Modbus TCP has no authentication: never bind it to a network interface. The only exception is `--bind 0.0.0.0` inside the docker compose `plant` network, which is internal and not published to the host (see [DOCKER.md](DOCKER.md)).
 
 ## Register layout (CLI)
 

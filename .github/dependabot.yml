@@ -43,3 +43,25 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+  # Base images are digest-pinned; Dependabot proposes digest and patch updates. Majors of .NET, PostgreSQL and Node
+  # move with a deliberate retarget (same policy as the NuGet ignores above).
+  - package-ecosystem: docker
+    directories: ["/src/ShopFloorQc.Api", "/src/ShopFloorQc.Gateway", "/tools/ModbusSimulator", "/dashboard"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dotnet-images:
+        patterns: ["dotnet/*"]
+    ignore:
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
