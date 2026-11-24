@@ -59,4 +59,21 @@ public class GatewayOptionsValidatorTests
         var ex = Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<GatewayOptions>>().Value);
         Assert.Contains(ex.Failures, f => f.Contains("Port", StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData("press 01")]
+    [InlineData("../etc")]
+    [InlineData("-x")]
+    [InlineData("press-01\n")]
+    public void DeviceAndCharacteristicNames_MustBeRouteSafe(string name)
+    {
+        var o = Valid();
+        o.Devices[0].Name = name;
+        o.Devices[0].Registers.Add(new RegisterMapOptions { Characteristic = name });
+
+        var failures = new GatewayOptionsValidator().Validate(null, o).Failures!;
+
+        Assert.Contains(failures, f => f.Contains("Gateway:Devices:0: Name must be 1-100 characters", StringComparison.Ordinal));
+        Assert.Contains(failures, f => f.Contains("Registers:0: Characteristic must be 1-100 characters", StringComparison.Ordinal));
+    }
 }

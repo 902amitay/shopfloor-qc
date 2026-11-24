@@ -26,8 +26,12 @@ public sealed class GatewayOptions
 /// <summary>One Modbus TCP device (slave) to poll.</summary>
 public sealed class DeviceOptions
 {
-    /// <summary>Logical device name, e.g. "press-01".</summary>
+    /// <summary>Allowed device and characteristic names (same rule as the Web API route validation).</summary>
+    public const string NamePattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z";
+
+    /// <summary>Logical device name, e.g. "press-01": 1-100 letters, digits, '.', '_' or '-' (also used in Web API routes).</summary>
     [Required]
+    [RegularExpression(NamePattern, ErrorMessage = "Name must be 1-100 characters: letters, digits, '.', '_' or '-', starting with a letter or digit.")]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>Host or IP of the device. Keep devices on an isolated OT network segment.</summary>
