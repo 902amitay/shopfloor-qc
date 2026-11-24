@@ -8,11 +8,23 @@ updates:
     groups:
       test-dependencies:
         patterns: ["xunit*", "Microsoft.NET.Test.Sdk", "coverlet.*"]
+      microsoft-extensions:
+        patterns: ["Microsoft.Extensions.*"]
+    ignore:
+      # The project targets .NET 10 (LTS). Microsoft.Extensions.* majors follow the .NET release train
+      # (11.x = .NET 11, STS); take patches/minors on the 10.x line and move majors with a deliberate retarget.
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: "/dashboard"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # @types/node must match the supported Node runtimes in dashboard/package.json engines (^22.12 || ^24).
+      # Bump the major together with engines and the CI node-version, not on its own.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
