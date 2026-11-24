@@ -31,6 +31,7 @@ public static class ApiHost
 
         services.PostConfigure<HostFilteringOptions>(o => o.IncludeFailureMessage = false);
         NetworkExposure.EnsureLoopbackOnly(builder.Configuration);
+        services.AddSingleton<BoundAddressGuard>();
 
         // Storage provider: the in-memory store is the default until the EF Core provider is configured.
         services.AddSingleton<IQcStore, InMemoryQcStore>();
@@ -41,6 +42,10 @@ public static class ApiHost
     public static WebApplication UseShopFloorApi(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        // Fail closed: requests are aborted until the actually bound addresses have been checked.
+        var guard = app.Services.GetRequiredService<BoundAddressGuard>();
+        app.Lifetime.ApplicationStarted.Register(guard.Verify);
+        app.Use(guard.Gate);
         // Unhandled exceptions -> RFC 9457 problem details without stack traces or messages. Binding failures
         // (BadHttpRequestException, thrown in Development) keep their 4xx status instead of becoming 500.
         // Security headers first, applied when the response starts, so they also survive the exception handler

@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows [Kee
   and `/health/live`, OpenAPI document in Development, RFC 9457 problem details for errors and validation,
   security response headers, loopback binding and host filtering by default. SignalR stream still open.
 - API start-up guard: refuses non-loopback listen URLs or wildcard `AllowedHosts` unless `Api:AllowRemoteAccess=true`.
+  Also covers `Kestrel:Endpoints:*:Url` (env, command line, appsettings), hostname endpoints and `HTTPS_PORTS`, plus a
+  run-time check of the actually bound addresses that stops the host (exit code 3) and aborts requests until it passes.
+  `[::1]` added to the default `AllowedHosts`.
   Security headers also on 500 and Host-rejection responses (which are problem details); Kestrel `Server` header off.
 - `ShopFloorQc.Storage`: `IQcStore` contract and `InMemoryQcStore`.
 - Gateway validates device and characteristic names against the route-safe pattern
