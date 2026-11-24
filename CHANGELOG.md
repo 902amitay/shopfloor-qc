@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Stale-reading detection (#30): optional per-device `UpdateCounterAddress`; polls whose device update counter
+  has not changed are skipped instead of feeding repeated values to SPC. Counter wrap, missed updates and device
+  restarts are handled; new metrics `shopfloorqc.gateway.polls.stale_skipped` and
+  `shopfloorqc.gateway.device.updates_missed`; warning when the counter is frozen. The simulator now publishes an
+  update counter at HR0 and measurements at HR1..HRn (`SimulatedDevice.PublishUpdate`). See docs/STALE-READINGS.md.
+- Validator: block must not run past address 65535.
+
+### Added
 - Initial skeleton (GHI-003):
   - `ShopFloorQc.Spc`: statistics, X-bar/R limits, Cp/Cpk, Western Electric rules 1-4.
   - `ShopFloorQc.Gateway`: multi-device Modbus TCP polling worker (FluentModbus), bounded channel, SPC monitor.

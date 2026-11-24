@@ -57,6 +57,7 @@ Design notes:
 - **One task and one Modbus client per device.** FluentModbus clients are not thread-safe, so each poller owns its client; devices are polled in parallel and a dead device only backs itself off (2x up to 30 s).
 - **Back-pressure.** Pollers write to a bounded channel (`DropOldest`), so a slow consumer can never exhaust memory. Every drop is counted (`shopfloorqc.gateway.measurements.dropped` metric) and logged on the first drop and every 1000th.
 - **Frozen SPC limits.** For each register the first `SpcBaselineSize` readings (default 25, minimum 8) establish individuals-chart limits (center = mean, sigma = MR-bar / 1.128). Later readings are tested against those frozen limits, so an outlier or a sustained shift cannot inflate its own sigma and hide itself. Re-baselining is planned (M2).
+- **Stale readings (#30).** Polling faster than a device refreshes would feed repeated values to SPC and shrink sigma. With `UpdateCounterAddress` set, the gateway reads a device-maintained update counter in the same Modbus response and skips polls whose counter has not changed; see [docs/STALE-READINGS.md](docs/STALE-READINGS.md). The simulator exposes the counter at HR0 and the measurements at HR1..HRn.
 - **Read-only by design.** The gateway only issues read function codes; there is no write path to devices.
 - **Testable time.** Pollers take a `TimeProvider`.
 
