@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HostFiltering;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using ShopFloorQc.Storage;
 
 namespace ShopFloorQc.Api;
@@ -17,6 +19,18 @@ public static class ApiHost
         services.AddProblemDetails();
         services.AddOpenApi();
         services.AddHealthChecks().AddCheck<StoreHealthCheck>("store", tags: ["ready"]);
+        services.Configure<KestrelServerOptions>(o => o.AddServerHeader = false);
+
+        // Host filtering runs inside our pipeline (after the security headers and status code pages) instead of
+        // the framework's start-up filter, so a rejected Host gets a problem details body and the headers.
+        var hostFilter = services.FirstOrDefault(d => d.ServiceType == typeof(IStartupFilter) && d.ImplementationType?.Name == "HostFilteringStartupFilter");
+        if (hostFilter is not null)
+        {
+            services.Remove(hostFilter);
+        }
+
+        services.PostConfigure<HostFilteringOptions>(o => o.IncludeFailureMessage = false);
+        NetworkExposure.EnsureLoopbackOnly(builder.Configuration);
 
         // Storage provider: the in-memory store is the default until the EF Core provider is configured.
         services.AddSingleton<IQcStore, InMemoryQcStore>();
@@ -29,20 +43,27 @@ public static class ApiHost
         ArgumentNullException.ThrowIfNull(app);
         // Unhandled exceptions -> RFC 9457 problem details without stack traces or messages. Binding failures
         // (BadHttpRequestException, thrown in Development) keep their 4xx status instead of becoming 500.
+        // Security headers first, applied when the response starts, so they also survive the exception handler
+        // clearing the response (500) and cover host-filter rejections.
+        app.Use(static (context, next) =>
+        {
+            context.Response.OnStarting(static state =>
+            {
+                var headers = ((HttpResponse)state).Headers;
+                headers.XContentTypeOptions = "nosniff";
+                headers.XFrameOptions = "DENY";
+                headers["Referrer-Policy"] = "no-referrer";
+                headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            }, context.Response);
+            return next(context);
+        });
         app.UseExceptionHandler(new ExceptionHandlerOptions
         {
-            StatusCodeSelector = ex => ex is BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError,
+            StatusCodeSelector = ex => ex is Microsoft.AspNetCore.Http.BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError,
         });
-        app.UseStatusCodePages();  // bare 4xx/5xx (e.g. unmatched routes) -> problem details
-        app.Use(static async (context, next) =>
-        {
-            var headers = context.Response.Headers;
-            headers.XContentTypeOptions = "nosniff";
-            headers.XFrameOptions = "DENY";
-            headers["Referrer-Policy"] = "no-referrer";
-            headers.CacheControl = "no-store";
-            await next(context).ConfigureAwait(false);
-        });
+        app.UseStatusCodePages();  // bare 4xx/5xx (e.g. unmatched routes, rejected Host) -> problem details
+        app.UseHostFiltering();
 
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>($"{ApiOptions.SectionName}:{nameof(ApiOptions.ExposeOpenApi)}"))
         {

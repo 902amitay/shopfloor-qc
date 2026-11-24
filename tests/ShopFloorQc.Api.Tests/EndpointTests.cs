@@ -79,6 +79,10 @@ public class EndpointTests : IAsyncLifetime
     [InlineData("/api/v1/devices/press-01/characteristics/..%2Fetc/chart", "characteristic")]
     [InlineData("/api/v1/violations?characteristic=bore", "characteristic")]
     [InlineData("/api/v1/violations?limit=1001", "limit")]
+    [InlineData("/api/v1/devices/press-01%0A/characteristics", "device")]
+    [InlineData("/api/v1/devices/press-01/characteristics/bore%0A/chart", "characteristic")]
+    [InlineData("/api/v1/violations?device=press-01%0A", "device")]
+    [InlineData("/api/v1/violations?device=press-01&characteristic=bore%0D%0A", "characteristic")]
     public async Task InvalidInput_Returns400ValidationProblem(string url, string field)
     {
         var problem = await GetJson(url, HttpStatusCode.BadRequest, "application/problem+json");

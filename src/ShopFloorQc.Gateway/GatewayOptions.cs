@@ -27,7 +27,7 @@ public sealed class GatewayOptions
 public sealed class DeviceOptions
 {
     /// <summary>Allowed device and characteristic names (same rule as the Web API route validation).</summary>
-    public const string NamePattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$";
+    public const string NamePattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z";
 
     /// <summary>Logical device name, e.g. "press-01": 1-100 letters, digits, '.', '_' or '-' (also used in Web API routes).</summary>
     [Required]

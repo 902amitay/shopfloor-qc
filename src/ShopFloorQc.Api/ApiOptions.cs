@@ -17,4 +17,10 @@ public sealed class ApiOptions
 
     /// <summary>Serve the OpenAPI document at /openapi/v1.json.</summary>
     public bool ExposeOpenApi { get; set; }
+
+    /// <summary>
+    /// Allow listening on non-loopback addresses and a wildcard <c>AllowedHosts</c>. The API has no authentication
+    /// yet (#20), so start-up fails unless this is set explicitly (for example inside a container on a private network).
+    /// </summary>
+    public bool AllowRemoteAccess { get; set; }
 }
