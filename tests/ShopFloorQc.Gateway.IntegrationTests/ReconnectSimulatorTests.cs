@@ -168,8 +168,11 @@ public class ReconnectSimulatorTests
         await poller.RunAsync(cts.Token);
 
         // Without backoff: ~1500 / 20 = 75 attempts. With 20, 40, 80, 160, 160, ... ms waits: at most ~12.
+        // Only the upper bound is asserted: a refused connect returns at once on Linux but takes until the
+        // 200 ms timeout (or longer) on Windows, so the lower bound is OS-dependent. The exact backoff
+        // sequence is asserted deterministically in BackoffAndStatusTests with FakeTimeProvider.
         var attempts = status.Snapshot().Failures;
-        Assert.InRange(attempts, 3, 14);
+        Assert.InRange(attempts, 1, 14);
         Assert.Equal(DeviceConnectionState.Failing, status.Snapshot().State);
     }
 }
