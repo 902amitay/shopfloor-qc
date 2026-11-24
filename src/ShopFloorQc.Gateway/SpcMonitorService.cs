@@ -1,0 +1,126 @@
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using ShopFloorQc.Spc;
+
+namespace ShopFloorQc.Gateway;
+
+/// <summary>
+/// Single consumer of the measurement channel. Per (device, register) it runs a two-phase individuals chart:
+/// <list type="number">
+/// <item>Baseline (Phase I): the first <see cref="GatewayOptions.SpcBaselineSize"/> readings establish frozen
+/// limits (center = mean, sigma = MR-bar / 1.128). A zero-variation baseline is not accepted; the window slides
+/// until it shows variation.</item>
+/// <item>Monitoring (Phase II): each new reading is tested with Western Electric rules 1-4 against the frozen
+/// limits, using the most recent post-baseline readings. The tested point never influences its own limits,
+/// so outliers and sustained shifts cannot mask themselves.</item>
+/// </list>
+/// MVP skeleton: violations are logged; alerting/persistence and re-baselining come in later milestones.
+/// </summary>
+public sealed partial class SpcMonitorService : BackgroundService
+{
+    private const int RuleHistory = 8; // longest Western Electric pattern (rule 4)
+
+    private readonly MeasurementChannel _channel;
+    private readonly int _baselineSize;
+    private readonly ILogger<SpcMonitorService> _logger;
+    private readonly Dictionary<(string Device, int Address), CharacteristicState> _states = new();
+
+    /// <summary>Create the service.</summary>
+    public SpcMonitorService(MeasurementChannel channel, IOptions<GatewayOptions> options, ILogger<SpcMonitorService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _channel = channel;
+        _baselineSize = options.Value.SpcBaselineSize;
+        _logger = logger;
+    }
+
+    /// <inheritdoc />
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await foreach (var m in _channel.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                foreach (var violation in Process(m))
+                {
+                    LogViolation(_logger, violation.Rule, m.Device, m.Address, m.Value);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // shutting down
+        }
+    }
+
+    /// <summary>
+    /// Add a measurement and return the violations completed by it. <see cref="RuleViolation.Index"/> is the
+    /// 0-based sequence number of the measurement for its (device, register), baseline readings included.
+    /// </summary>
+    internal IReadOnlyList<RuleViolation> Process(Measurement m)
+    {
+        var key = (m.Device, m.Address);
+        if (!_states.TryGetValue(key, out var state))
+        {
+            state = new CharacteristicState();
+            _states[key] = state;
+        }
+
+        var sequence = state.Count++;
+        if (state.Limits is null)
+        {
+            state.Baseline.Add(m.Value);
+            if (state.Baseline.Count >= _baselineSize)
+            {
+                var limits = IndividualsChart.Compute(state.Baseline);
+                if (limits.Sigma > 0)
+                {
+                    state.Limits = limits;
+                    state.Baseline.Clear();
+                    LogBaseline(_logger, m.Device, m.Address, limits.Center, limits.Sigma);
+                }
+                else
+                {
+                    state.Baseline.RemoveAt(0);
+                }
+            }
+
+            return Array.Empty<RuleViolation>();
+        }
+
+        state.Recent.Enqueue(m.Value);
+        if (state.Recent.Count > RuleHistory)
+        {
+            state.Recent.Dequeue();
+        }
+
+        var points = state.Recent.ToArray();
+        var last = points.Length - 1;
+        return WesternElectricRules.Evaluate(points, state.Limits.Center, state.Limits.Sigma)
+            .Where(v => v.Index == last)
+            .Select(v => v with { Index = sequence })
+            .ToList();
+    }
+
+    /// <summary>Frozen limits for a characteristic, or null while the baseline is still being collected.</summary>
+    internal IndividualsLimits? GetLimits(string device, int address)
+        => _states.TryGetValue((device, address), out var state) ? state.Limits : null;
+
+    [LoggerMessage(EventId = 2000, Level = LogLevel.Warning, Message = "SPC {Rule} on {Device}:{Address} (value {Value})")]
+    private static partial void LogViolation(ILogger logger, WesternElectricRule rule, string device, int address, double value);
+
+    [LoggerMessage(EventId = 2001, Level = LogLevel.Information, Message = "SPC baseline established for {Device}:{Address}: center {Center}, sigma {Sigma}")]
+    private static partial void LogBaseline(ILogger logger, string device, int address, double center, double sigma);
+
+    private sealed class CharacteristicState
+    {
+        public List<double> Baseline { get; } = new();
+
+        public Queue<double> Recent { get; } = new(RuleHistory + 1);
+
+        public IndividualsLimits? Limits { get; set; }
+
+        public int Count { get; set; }
+    }
+}
