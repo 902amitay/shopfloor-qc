@@ -134,6 +134,9 @@ public class StorageRegistrationTests
             var text = File.ReadAllText(file);
             Assert.DoesNotContain("ConnectionStrings", text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("Password", text, StringComparison.OrdinalIgnoreCase);
+
+            // Connection-string credentials under any key (e.g. "Db": "Host=x;Pwd=...").
+            Assert.DoesNotMatch(@"(?i)\b(pwd|password|passwd)\s*=", text);
         }
     }
 
