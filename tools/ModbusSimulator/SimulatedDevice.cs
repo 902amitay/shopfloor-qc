@@ -4,9 +4,22 @@ using FluentModbus;
 
 namespace ShopFloorQc.ModbusSimulator;
 
+/// <summary>Register table of the simulated device.</summary>
+public enum SimulatedArea
+{
+    /// <summary>Holding registers (FC03).</summary>
+    Holding,
+
+    /// <summary>Input registers (FC04).</summary>
+    Input,
+}
+
 /// <summary>
-/// An in-process Modbus TCP slave backed by FluentModbus. Holding registers carry measurement
-/// values scaled by <see cref="ScaleFactor"/> (e.g. 12.34 mm is stored as 1234).
+/// An in-process Modbus TCP slave backed by FluentModbus. Registers are stored big-endian, as on the Modbus wire.
+/// Measurement values written with <see cref="SetValue(int, double)"/> are int16 scaled by <see cref="ScaleFactor"/>
+/// (e.g. 12.34 mm is stored as 1234); <see cref="SetFloat32"/> writes IEEE 754 values over two registers.
+/// The device can drop all client connections or go offline (<see cref="DropConnections"/>, <see cref="GoOffline"/>,
+/// <see cref="GoOnline"/>) to exercise reconnect logic.
 /// Binds to loopback by default; Modbus TCP has no authentication, so never expose it publicly.
 /// </summary>
 public sealed class SimulatedDevice : IDisposable
@@ -14,7 +27,9 @@ public sealed class SimulatedDevice : IDisposable
     /// <summary>Raw register value = round(value * ScaleFactor).</summary>
     public const double ScaleFactor = 100.0;
 
-    private readonly ModbusTcpServer _server;
+    private readonly object _gate = new();
+    private ModbusTcpServer _server;
+    private bool _online;
 
     /// <summary>Start a simulated device listening on <paramref name="endpoint"/>.</summary>
     public SimulatedDevice(IPEndPoint endpoint)
@@ -23,22 +38,74 @@ public sealed class SimulatedDevice : IDisposable
         Endpoint = endpoint;
         _server = new ModbusTcpServer();
         _server.Start(endpoint);
+        _online = true;
     }
 
     /// <summary>Endpoint the device is listening on.</summary>
     public IPEndPoint Endpoint { get; }
 
+    /// <summary>True while the device accepts connections.</summary>
+    public bool IsOnline
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _online;
+            }
+        }
+    }
+
+    /// <summary>Number of times the device dropped its connections or went offline.</summary>
+    public int Disconnects { get; private set; }
+
+    /// <summary>Current value of the update counter written by <see cref="PublishUpdate"/>.</summary>
+    public ushort UpdateCounter { get; private set; }
+
     /// <summary>Start a device on a free loopback port.</summary>
     public static SimulatedDevice StartOnFreeLoopbackPort() => new(new IPEndPoint(IPAddress.Loopback, GetFreeTcpPort()));
 
     /// <summary>Write an engineering value into a holding register (scaled and clamped to int16).</summary>
-    public void SetValue(int address, double value)
+    public void SetValue(int address, double value) => SetValue(SimulatedArea.Holding, address, value);
+
+    /// <summary>Write an engineering value into a register (scaled by <see cref="ScaleFactor"/> and clamped to int16).</summary>
+    public void SetValue(SimulatedArea area, int address, double value)
+        => SetRaw(area, address, (short)Math.Clamp(Math.Round(value * ScaleFactor), short.MinValue, short.MaxValue));
+
+    /// <summary>Write a raw holding register value.</summary>
+    public void SetRaw(int address, short raw) => SetRaw(SimulatedArea.Holding, address, raw);
+
+    /// <summary>Write a raw register value.</summary>
+    public void SetRaw(SimulatedArea area, int address, short raw)
     {
-        SetRaw(address, (short)Math.Clamp(Math.Round(value * ScaleFactor), short.MinValue, short.MaxValue));
+        lock (_gate)
+        {
+            Registers(area).SetBigEndian(address, raw);
+        }
     }
 
-    /// <summary>Current value of the update counter written by <see cref="PublishUpdate"/>.</summary>
-    public ushort UpdateCounter { get; private set; }
+    /// <summary>Write a 32-bit float over registers <paramref name="address"/> and <paramref name="address"/> + 1.</summary>
+    public void SetFloat32(SimulatedArea area, int address, float value, bool highWordFirst = true)
+    {
+        var bits = BitConverter.SingleToInt32Bits(value);
+        var high = unchecked((short)(bits >> 16));
+        var low = unchecked((short)bits);
+        lock (_gate)
+        {
+            var registers = Registers(area);
+            registers.SetBigEndian(address, highWordFirst ? high : low);
+            registers.SetBigEndian(address + 1, highWordFirst ? low : high);
+        }
+    }
+
+    /// <summary>Read back a raw register value (tests).</summary>
+    public short GetRaw(SimulatedArea area, int address)
+    {
+        lock (_gate)
+        {
+            return Registers(area).GetBigEndian<short>(address);
+        }
+    }
 
     /// <summary>
     /// Publish one device update: write <paramref name="values"/> to consecutive holding registers starting at
@@ -59,20 +126,63 @@ public sealed class SimulatedDevice : IDisposable
         SetRaw(counterAddress, unchecked((short)UpdateCounter));
     }
 
-    /// <summary>Write a raw register value.</summary>
-    public void SetRaw(int address, short raw)
+    /// <summary>Close every client connection; the device keeps listening so clients can reconnect at once. Register values are kept.</summary>
+    public void DropConnections()
     {
-        lock (_server.Lock)
+        GoOffline();
+        GoOnline();
+    }
+
+    /// <summary>Stop listening and close all connections (device powered off / cable pulled). Register values are kept.</summary>
+    public void GoOffline()
+    {
+        lock (_gate)
         {
-            _server.GetHoldingRegisters()[address] = raw;
+            if (!_online)
+            {
+                return;
+            }
+
+            var holding = Registers(SimulatedArea.Holding).ToArray();
+            var input = Registers(SimulatedArea.Input).ToArray();
+            _server.Stop();
+            _server.Dispose();
+            _server = new ModbusTcpServer();
+            holding.CopyTo(Registers(SimulatedArea.Holding));
+            input.CopyTo(Registers(SimulatedArea.Input));
+            _online = false;
+            Disconnects++;
+        }
+    }
+
+    /// <summary>Listen again on the same endpoint.</summary>
+    public void GoOnline()
+    {
+        lock (_gate)
+        {
+            if (_online)
+            {
+                return;
+            }
+
+            _server.Start(Endpoint);
+            _online = true;
         }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        _server.Stop();
-        _server.Dispose();
+        lock (_gate)
+        {
+            if (_online)
+            {
+                _server.Stop();
+            }
+
+            _server.Dispose();
+            _online = false;
+        }
     }
 
     /// <summary>Reserve and release a free loopback TCP port.</summary>
@@ -82,4 +192,6 @@ public sealed class SimulatedDevice : IDisposable
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
+
+    private Span<short> Registers(SimulatedArea area) => area == SimulatedArea.Input ? _server.GetInputRegisters() : _server.GetHoldingRegisters();
 }

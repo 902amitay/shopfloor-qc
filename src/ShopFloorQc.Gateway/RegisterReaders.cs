@@ -4,11 +4,14 @@ using FluentModbus;
 
 namespace ShopFloorQc.Gateway;
 
-/// <summary>Reads raw holding registers from one device. Implementations are not thread-safe; use one per poller.</summary>
+/// <summary>Reads raw registers from one device. Implementations are not thread-safe; use one per poller.</summary>
 public interface IRegisterReader : IDisposable
 {
-    /// <summary>Read the configured holding registers.</summary>
-    Task<short[]> ReadHoldingRegistersAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// Read <paramref name="count"/> registers starting at <paramref name="startAddress"/> from <paramref name="area"/>
+    /// (FC03 holding or FC04 input). Returns register values in host order (Modbus big-endian decoded).
+    /// </summary>
+    Task<ushort[]> ReadRegistersAsync(RegisterArea area, int startAddress, int count, CancellationToken cancellationToken);
 }
 
 /// <summary>Creates one reader per device.</summary>
@@ -19,7 +22,7 @@ public interface IRegisterReaderFactory
 }
 
 /// <summary>
-/// FluentModbus-based Modbus TCP reader. Connects asynchronously (DNS + TCP, all resolved addresses tried,
+/// FluentModbus-based Modbus TCP reader (FC03 / FC04). Connects asynchronously (DNS + TCP, all resolved addresses tried,
 /// bounded by <see cref="DeviceOptions.TimeoutMs"/>), applies the same timeout to each read, and drops the
 /// connection after any failure so the next call reconnects cleanly.
 /// </summary>
@@ -44,7 +47,7 @@ public sealed class FluentModbusRegisterReader : IRegisterReader
     }
 
     /// <inheritdoc />
-    public async Task<short[]> ReadHoldingRegistersAsync(CancellationToken cancellationToken)
+    public async Task<ushort[]> ReadRegistersAsync(RegisterArea area, int startAddress, int count, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_device.TimeoutMs);
@@ -55,9 +58,13 @@ public sealed class FluentModbusRegisterReader : IRegisterReader
                 await ConnectAsync(timeout.Token).ConfigureAwait(false);
             }
 
-            var data = await _client
-                .ReadHoldingRegistersAsync<short>(_device.UnitId, _device.StartAddress, _device.RegisterCount, timeout.Token)
-                .ConfigureAwait(false);
+            var unit = _device.UnitId;
+            var data = area switch
+            {
+                RegisterArea.Holding => await _client.ReadHoldingRegistersAsync<ushort>(unit, startAddress, count, timeout.Token).ConfigureAwait(false),
+                RegisterArea.Input => await _client.ReadInputRegistersAsync<ushort>(unit, startAddress, count, timeout.Token).ConfigureAwait(false),
+                _ => throw new ArgumentOutOfRangeException(nameof(area), area, "Unknown register area."),
+            };
             return data.ToArray();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -94,7 +101,7 @@ public sealed class FluentModbusRegisterReader : IRegisterReader
             await tcp.ConnectAsync(addresses, _device.Port, cancellationToken).ConfigureAwait(false);
             tcp.ReceiveTimeout = _device.TimeoutMs;
             tcp.SendTimeout = _device.TimeoutMs;
-            _client.Initialize(tcp, ModbusEndianness.LittleEndian);
+            _client.Initialize(tcp, ModbusEndianness.BigEndian); // Modbus registers are big-endian on the wire
             _tcp = tcp;
         }
         catch

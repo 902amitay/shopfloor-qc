@@ -52,6 +52,18 @@ public sealed class GatewayOptionsValidator : IValidateOptions<GatewayOptions>
             failures.Add($"{path}: Name must not be blank.");
         }
 
+        if (device.Registers.Count == 0)
+        {
+            CheckLegacyBlock(device, path, failures);
+        }
+        else
+        {
+            CheckRegisterMap(device, path, failures);
+        }
+    }
+
+    private static void CheckLegacyBlock(DeviceOptions device, string path, List<string> failures)
+    {
         if (device.StartAddress + device.RegisterCount > 65536)
         {
             failures.Add($"{path}: StartAddress + RegisterCount must not exceed 65536.");
@@ -67,6 +79,62 @@ public sealed class GatewayOptionsValidator : IValidateOptions<GatewayOptions>
             {
                 failures.Add($"{path}: UpdateCounterAddress requires RegisterCount >= 2 (the counter plus at least one measurement register).");
             }
+        }
+    }
+
+    private static void CheckRegisterMap(DeviceOptions device, string path, List<string> failures)
+    {
+        for (var i = 0; i < device.Registers.Count; i++)
+        {
+            var map = device.Registers[i];
+            var mapPath = $"{path}:Registers:{i}";
+            Check(map, mapPath, failures);
+            if (string.IsNullOrWhiteSpace(map.Characteristic))
+            {
+                failures.Add($"{mapPath}: Characteristic must not be blank.");
+            }
+
+            if (map.Address + map.Width > 65536)
+            {
+                failures.Add($"{mapPath}: {map.DataType} at address {map.Address} runs past address 65535.");
+            }
+
+            if (!double.IsFinite(map.Scale) || map.Scale == 0 || !double.IsFinite(map.Offset))
+            {
+                failures.Add($"{mapPath}: Scale must be finite and non-zero, Offset must be finite.");
+            }
+
+            if (!Enum.IsDefined(map.Area) || !Enum.IsDefined(map.DataType))
+            {
+                failures.Add($"{mapPath}: unknown Area or DataType.");
+            }
+        }
+
+        foreach (var duplicate in device.Registers.GroupBy(r => r.Characteristic, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+        {
+            failures.Add($"{path}: duplicate characteristic '{duplicate.Key}'.");
+        }
+
+        var occupied = new Dictionary<(RegisterArea, int), string>();
+        void Claim(RegisterArea area, int address, int width, string owner)
+        {
+            for (var a = address; a < address + width; a++)
+            {
+                if (!occupied.TryAdd((area, a), owner))
+                {
+                    failures.Add($"{path}: {area} register {a} is used by both '{occupied[(area, a)]}' and '{owner}'.");
+                }
+            }
+        }
+
+        foreach (var map in device.Registers)
+        {
+            Claim(map.Area, map.Address, map.Width, map.Characteristic);
+        }
+
+        if (device.UpdateCounterAddress is int counter)
+        {
+            Claim(device.UpdateCounterArea, counter, 1, "update counter");
         }
     }
 }
