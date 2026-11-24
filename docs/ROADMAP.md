@@ -18,6 +18,7 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [ ] Reconnect and backoff tests with a simulator that drops connections
 - [ ] Health checks and metrics (poll latency, error counts, channel depth)
 - [ ] Simulator scenarios: drift, shift, noise bursts, disconnects
+- [ ] Skip unchanged/stale readings when polling faster than the device updates (avoids zero moving ranges deflating baseline sigma)
 
 ### M2 - SPC + persistence
 - [ ] X-bar/S and I-MR charts
