@@ -50,7 +50,7 @@ docker compose down -v     # also delete the database volume
 - The API's start-up guard refuses non-loopback listen URLs unless `Api:AllowRemoteAccess=true`. Only the compose
   file sets it (`Api__AllowRemoteAccess=true`), because inside a container the API has to listen on all
   interfaces (`Urls=http://+:8080`) for the published port to reach it. `AllowedHosts` stays an explicit list
-  (`localhost;127.0.0.1;api`), so other Host headers get 400. The API still has no authentication (#20): do not
+  (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The API still has no authentication (#20): do not
   change the published address to `0.0.0.0` or put the stack on a shared network.
 - The simulator binds 127.0.0.1 by default; the compose file passes `--bind 0.0.0.0` because its container is only
   on the internal `plant` network. A non-loopback bind prints a warning.
