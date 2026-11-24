@@ -1,5 +1,7 @@
 # ShopFloor QC demo stack: simulator -> gateway -> PostgreSQL <- API; dashboard (static).
 # Quickstart: cp .env.example .env, set POSTGRES_PASSWORD, then `docker compose up -d --build --wait`.
+# The database password only comes from the environment / .env: compose refuses to start when it is unset or empty.
+# The API and gateway use the database owner role in this dev stack; a least-privilege role is tracked in #43.
 # Only the API and the dashboard are published, and only on 127.0.0.1. PostgreSQL and the simulator are reachable
 # only on internal networks. The API has no authentication yet (#20): keep it on loopback.
 name: shopfloor-qc
@@ -62,7 +64,7 @@ services:
       AllowedHosts: "localhost;127.0.0.1;[::1];api"
       Storage__Provider: Postgres
       Storage__MigrateOnStartup: "true"
-      ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
     ports:
       - "127.0.0.1:${API_PORT:-5080}:8080"
     networks: [backend, frontend]
@@ -89,7 +91,7 @@ services:
       Gateway__Devices__0__Host: simulator
       Gateway__Devices__0__Port: "5020"
       Storage__Provider: Postgres
-      ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
     networks: [plant, backend]
     depends_on:
       simulator:

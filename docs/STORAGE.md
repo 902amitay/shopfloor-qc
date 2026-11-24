@@ -54,7 +54,7 @@ Storage__Provider=Postgres dotnet run --project src/ShopFloorQc.Api
 For a reviewed deployment, generate the SQL instead of migrating from the app:
 `dotnet ef migrations script --idempotent --project src/ShopFloorQc.Storage.Postgres`.
 
-Use a least-privilege database role for the hosts (DML on these four tables; DDL only for the role that runs migrations).
+Use a least-privilege database role for the hosts (DML on these four tables; DDL only for the role that runs migrations); tracked in #43.
 
 ## Gateway write path
 
@@ -78,4 +78,4 @@ PostgreSQL tests need `SHOPFLOORQC_TEST_POSTGRES`, an admin connection string to
 and drops its own database. Without it they are skipped, except when `SHOPFLOORQC_REQUIRE_POSTGRES=1`, which CI sets in the
 `PostgreSQL integration` job. That job runs against a `postgres:17.12-alpine3.24` service container pinned by digest.
 
-Not yet included: retention or partitioning of `measurements`/`violations`, and a least-privilege role setup script.
+Not yet included: retention or partitioning of `measurements`/`violations`, and a least-privilege role setup script (#43).

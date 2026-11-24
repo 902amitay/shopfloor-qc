@@ -95,7 +95,7 @@ Requires Docker with Compose v2. Runs PostgreSQL, the simulator, the gateway, th
 API and the dashboard are published, and only on 127.0.0.1. Details: [docs/DOCKER.md](docs/DOCKER.md).
 
 ```bash
-cp .env.example .env    # then replace the placeholder POSTGRES_PASSWORD with a random value
+cp .env.example .env    # then set POSTGRES_PASSWORD (empty in the example; compose refuses to start without it)
 docker compose up -d --build --wait
 curl http://127.0.0.1:5080/health
 curl http://127.0.0.1:5080/api/v1/devices
