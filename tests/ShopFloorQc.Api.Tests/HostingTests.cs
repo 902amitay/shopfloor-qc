@@ -188,6 +188,8 @@ public class HostingTests
     [InlineData("urls", "http://0.0.0.0:5080")]
     [InlineData("urls", "http://+:8080")]
     [InlineData("AllowedHosts", "*")]
+    [InlineData("AllowedHosts", "")]
+    [InlineData("http_ports", "8080")]
     public async Task StartupGuard_RefusesRemoteExposure_WithoutOptIn(string key, string value)
     {
         await using var factory = new ApiFactory(new InMemoryQcStore(), "Production", new Dictionary<string, string> { [key] = value });
@@ -220,6 +222,8 @@ public class HostingTests
     [InlineData("http://*:5080", "localhost", 1)]
     [InlineData("http://192.168.1.20:5080", "*", 2)]
     [InlineData("http://127.0.0.1:5080", "example.com", 1)]
-    public void NetworkExposure_FindProblems(string urls, string allowedHosts, int expected)
+    [InlineData(null, "localhost", 0)]
+    [InlineData("http://127.0.0.1:5080", null, 1)]
+    public void NetworkExposure_FindProblems(string? urls, string? allowedHosts, int expected)
         => Assert.Equal(expected, NetworkExposure.FindProblems(urls, allowedHosts).Count);
 }

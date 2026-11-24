@@ -19,7 +19,17 @@ public static class NetworkExposure
             return;
         }
 
-        var problems = FindProblems(configuration["urls"], configuration["AllowedHosts"]);
+        var problems = new List<string>(FindProblems(configuration["urls"], configuration["AllowedHosts"]));
+
+        // HTTP_PORTS / HTTPS_PORTS (e.g. ASPNETCORE_HTTP_PORTS=8080 in the official container images) bind all interfaces.
+        foreach (var key in new[] { "http_ports", "https_ports" })
+        {
+            if (!string.IsNullOrWhiteSpace(configuration[key]))
+            {
+                problems.Add($"{key} '{configuration[key]}' binds all interfaces");
+            }
+        }
+
         if (problems.Count > 0)
         {
             throw new InvalidOperationException(
@@ -27,7 +37,7 @@ public static class NetworkExposure
         }
     }
 
-    /// <summary>Non-loopback listen URLs and wildcard or non-loopback allowed hosts.</summary>
+    /// <summary>Non-loopback listen URLs, and missing, wildcard or non-loopback allowed hosts. No URLs means Kestrel's loopback default.</summary>
     public static IReadOnlyList<string> FindProblems(string? urls, string? allowedHosts)
     {
         var problems = new List<string>();
@@ -37,6 +47,11 @@ public static class NetworkExposure
             {
                 problems.Add($"listen URL '{url}' is not loopback");
             }
+        }
+
+        if (Split(allowedHosts).Length == 0)
+        {
+            problems.Add("AllowedHosts is not set (host filtering would accept any Host header)");
         }
 
         foreach (var host in Split(allowedHosts))
