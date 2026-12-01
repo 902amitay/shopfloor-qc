@@ -69,8 +69,13 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
   interfaces (`Urls=http://+:8080`) for the published port to reach it. `AllowedHosts` stays an explicit list
   (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The API requires bearer tokens (#20) and rate limits
   per client (#41), but has no TLS: do not change the published address to `0.0.0.0` or put the stack on a shared
-  network. Inside compose all anonymous requests from the host arrive from the Docker gateway address and share one
-  rate-limit budget; authenticated users each have their own.
+  network.
+- Rate limiting in compose: requests to the published port are forwarded by Docker (docker-proxy or NAT), so the API
+  sees the `frontend` network's gateway address as the client address, not the real client. Anonymous requests are
+  partitioned by that address, so every anonymous client on the host shares one budget (120 requests per 60 s by
+  default). This affects only unauthenticated requests, which get 401 anyway; authenticated requests are partitioned
+  by token issuer + subject, so each user keeps their own budget. CI records the address the API sees (*Client address
+  seen by the API* step). Forwarded headers are not trusted, and adding them needs an explicit trusted-proxy list.
 - The simulator binds 127.0.0.1 by default; the compose file passes `--bind 0.0.0.0` because its container is only
   on the internal `plant` network. A non-loopback bind prints a warning.
 - `.dockerignore` keeps `.git`, `.env*`, build outputs, tests and `node_modules` out of the build context.
@@ -96,7 +101,7 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
 
 ## Known limitations
 
-- The API requires bearer tokens (#20) and applies per-client rate limits and request timeouts (#41, done), but it has no TLS: keep it on 127.0.0.1. Behind a reverse proxy, anonymous clients share one rate-limit budget (forwarded headers are ignored).
+- The API requires bearer tokens (#20) and applies per-client rate limits and request timeouts (#41, done), but it has no TLS: keep it on 127.0.0.1. Behind Docker's port forwarding or a reverse proxy, anonymous clients share one rate-limit budget (see above).
 - The database grows without bound; retention and partitioning are #42.
 - The API and gateway connect as the database owner; a least-privilege role is #43.
 - No image vulnerability scanning or container resource limits yet.

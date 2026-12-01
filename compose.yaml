@@ -3,7 +3,9 @@
 # The database password only comes from the environment / .env: compose refuses to start when it is unset or empty.
 # The API and gateway use the database owner role in this dev stack; a least-privilege role is tracked in #43.
 # Only the API and the dashboard are published, and only on 127.0.0.1. PostgreSQL and the simulator are reachable
-# only on internal networks. The API has no authentication yet (#20): keep it on loopback.
+# only on internal networks. The API requires bearer tokens (#20) and rate limits per client (#41), but has no TLS:
+# keep it on loopback. Requests from the host reach the API from the frontend network's gateway address, so all
+# anonymous host clients share one rate-limit budget; authenticated clients are limited per token subject.
 name: shopfloor-qc
 
 x-hardening: &hardening

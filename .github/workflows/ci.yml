@@ -208,6 +208,27 @@ jobs:
             sleep 2
           done
           echo "::error::no sim-01 data in the API after 60 s"; exit 1
+      - name: Client address seen by the API (rate-limit partition for anonymous requests)
+        run: |
+          set -euo pipefail
+          # Hold a connection from the host to the published port open and read the API container's socket table.
+          exec 3<>/dev/tcp/127.0.0.1/5080
+          sleep 1
+          gateway="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' shopfloor-qc_frontend)"
+          table="$(docker compose exec -T api cat /proc/net/tcp)"
+          exec 3>&-
+          # /proc/net/tcp: little-endian hex IPv4:port; state 01 = established; 1F90 = 8080; 0100007F = the health check.
+          seen="$(awk '$2 ~ /:1F90$/ && $4 == "01" && $3 !~ /^0100007F:/ {print $3}' <<< "$table" | while IFS=: read -r ip _; do
+            printf '%d.%d.%d.%d\n' "0x${ip:6:2}" "0x${ip:4:2}" "0x${ip:2:2}" "0x${ip:0:2}"; done | sort -u)"
+          echo "frontend network gateway: $gateway"
+          echo "remote address(es) of established connections to the API: ${seen:-none}"
+          test -n "$seen"
+          for ip in $seen; do
+            case " $gateway " in
+              *" $ip "*) echo "host request arrives from the frontend gateway $ip: anonymous host clients share one partition (ip:$ip)";;
+              *) echo "::warning::host request arrives from $ip, not the frontend gateway ($gateway)";;
+            esac
+          done
       - name: Compose status and logs
         if: always()
         run: |
