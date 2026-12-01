@@ -32,7 +32,7 @@ if (!IPAddress.IsLoopback(bind))
     Console.WriteLine($"WARNING: listening on {bind}, not loopback. Modbus TCP has no authentication; use only on an isolated network.");
 }
 
-using var device = new SimulatedDevice(new IPEndPoint(bind, port));
+await using var device = new SimulatedDevice(new IPEndPoint(bind, port));
 var generators = Enumerable.Range(0, registers)
     .Select(i => new ScenarioGenerator(new MeasurementGenerator(nominal, sigma, seed + i), scenario))
     .ToArray();
@@ -52,7 +52,7 @@ try
         if (generators.Length > 0 && generators[0].DisconnectBefore(sample))
         {
             Console.WriteLine($"Sample {sample}: going offline for {scenario.DisconnectMs} ms");
-            device.GoOffline();
+            await device.GoOfflineAsync();
             await Task.Delay(scenario.DisconnectMs, cts.Token);
             device.GoOnline();
         }
