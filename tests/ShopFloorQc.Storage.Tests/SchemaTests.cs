@@ -158,15 +158,62 @@ public class StorageRegistrationTests
         var compose = File.ReadAllText(Path.Combine(root, "compose.yaml"));
         var example = File.ReadAllLines(Path.Combine(root, ".env.example"));
 
-        // Every password in compose.yaml is a required variable (${POSTGRES_PASSWORD:?...}): no literal, no default.
-        var references = System.Text.RegularExpressions.Regex.Matches(compose, @"(?i)(POSTGRES_PASSWORD:\s*|Password=)(?<value>[^\s""]*)");
-        Assert.Equal(3, references.Count); // postgres service + api and gateway connection strings
-        Assert.All(references, m => Assert.StartsWith("${POSTGRES_PASSWORD:?", m.Groups["value"].Value, StringComparison.Ordinal));
+        // Every credential in compose.yaml comes from a required variable (see ComposeCredentialScanner).
+        Assert.Empty(ComposeCredentialScanner.FindProblems(compose));
+        Assert.Contains("${POSTGRES_PASSWORD:?", compose, StringComparison.Ordinal);
 
         // The committed example leaves the password empty, so copying it unchanged cannot start the stack.
         Assert.Contains("POSTGRES_PASSWORD=", example);
         Assert.DoesNotContain(example, l => l.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal) && l.Length > "POSTGRES_PASSWORD=".Length);
     }
+
+    public static TheoryData<string> LegitimateCompose => new()
+    {
+        "    environment:\n      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}",
+        "      PGPASSWORD: ${POSTGRES_PASSWORD:?set it}",
+        "      POSTGRES_PASSWORD_FILE: /run/secrets/db_password",
+        "      - POSTGRES_PASSWORD_FILE=/run/secrets/db_password",
+        "    secrets: [db_password]",
+        "    secrets:\n      - db_password\n      - source: api_key\n        target: api_key",
+        "secrets:\n  db_password:\n    file: ./secrets/db_password.txt\n  api_token:\n    environment: API_TOKEN",
+        "      HTTP_PASSTHROUGH: \"false\"",
+        "      KEYBOARD_LAYOUT: us",
+        "      Authentication__Schemes__Bearer__SigningKeys__0__Issuer: shopfloorqc",
+        "      Authentication__Schemes__Bearer__SigningKeys__0__Value: ${API_JWT_SIGNING_KEY:?set it}",
+        "      ConnectionStrings__Db: \"Host=db;Username=${U};Password=${POSTGRES_PASSWORD:?set it}\"",
+        "      # PGPASSWORD: hunter2 (comment)",
+        "      DB_PASSWORD: \"${DB_PASSWORD:?set it}\"",
+    };
+
+    [Theory]
+    [MemberData(nameof(LegitimateCompose))]
+    public void ComposeScanner_AcceptsLegitimateForms(string yaml) => Assert.Empty(ComposeCredentialScanner.FindProblems(yaml));
+
+    public static TheoryData<string> LiteralCredentials => new()
+    {
+        "      PGPASSWORD: hunter2",
+        "      - DB_PASSWD=hunter2",
+        "      PGPASSWORD: ${POSTGRES_PASSWORD:-devpass}",
+        "      PGPASSWORD: ${POSTGRES_PASSWORD}",
+        "      PGPASSWORD: \"${X:?e}hunter2\"",
+        "      PGPASSWORD: hunter2${X:?e}",
+        "      POSTGRES_SECRET: s3cr3t",
+        "      DB_PW: hunter2",
+        "      API_KEY: abc123",
+        "      ApiKey: abc123",
+        "      AUTH_TOKEN: abc123",
+        "      \"Api_Secret\": \"abc\"",
+        "      db_pwd: abc",
+        "      POSTGRES_PASSWORD_FILE: ./db_password.txt",
+        "      Authentication__Schemes__Bearer__SigningKeys__0__Value: c2VjcmV0",
+        "      ConnectionStrings__Db: \"Host=db;Password=hunter2\"",
+        "      ConnectionStrings__Db: \"Host=db;Pwd=${X:?e}x\"",
+        "    secrets: [db_password]\n    environment:\n      DB_PW: hunter2", // the secrets: skip ends at the next key
+    };
+
+    [Theory]
+    [MemberData(nameof(LiteralCredentials))]
+    public void ComposeScanner_RejectsLiteralCredentials(string yaml) => Assert.NotEmpty(ComposeCredentialScanner.FindProblems(yaml));
 
     [Fact]
     public void Compose_ApiAuthentication_ComesOnlyFromRequiredVariables()

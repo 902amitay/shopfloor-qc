@@ -78,4 +78,4 @@ PostgreSQL tests need `SHOPFLOORQC_TEST_POSTGRES`, an admin connection string to
 and drops its own database. Without it they are skipped, except when `SHOPFLOORQC_REQUIRE_POSTGRES=1`, which CI sets in the
 `PostgreSQL integration` job. That job runs against a `postgres:17.12-alpine3.24` service container pinned by digest.
 
-Not yet included: retention or partitioning of `measurements`/`violations`, and a least-privilege role setup script (#43).
+Not yet included: retention or partitioning of `measurements`/`violations` (#42), and a least-privilege role setup script (#43).

@@ -26,8 +26,7 @@ when a new mainline minor appears.
 
 ```bash
 cp .env.example .env
-# Replace the placeholder password, e.g.:
-# POSTGRES_PASSWORD is empty in .env.example; set it, e.g.:
+# POSTGRES_PASSWORD is empty in .env.example and compose refuses to start until you set it, e.g.:
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
 # API_JWT_SIGNING_KEY is empty too; set it to base64 of at least 32 random bytes:
 sed -i "s|^API_JWT_SIGNING_KEY=.*|API_JWT_SIGNING_KEY=$(openssl rand -base64 32)|" .env
@@ -94,6 +93,13 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
 | mcr.microsoft.com/dotnet/{sdk,runtime,aspnet} | MIT (.NET); Alpine packages under their own licences |
 | node | MIT (Node.js); Alpine packages under their own licences |
 | nginxinc/nginx-unprivileged | BSD-2-Clause (nginx) |
+
+## Known limitations
+
+- The API requires bearer tokens (#20) and applies per-client rate limits and request timeouts (#41, done), but it has no TLS: keep it on 127.0.0.1. Behind a reverse proxy, anonymous clients share one rate-limit budget (forwarded headers are ignored).
+- The database grows without bound; retention and partitioning are #42.
+- The API and gateway connect as the database owner; a least-privilege role is #43.
+- No image vulnerability scanning or container resource limits yet.
 
 ## CI
 

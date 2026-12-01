@@ -21,23 +21,26 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [x] Skip unchanged/stale readings when polling faster than the device updates (avoids zero moving ranges deflating baseline sigma) (#30, device update counter; docs/STALE-READINGS.md)
 
 - [ ] Exit criterion still open: 1 h multi-device soak run against the simulator (not yet automated in CI)
+- [ ] Make gateway/simulator integration tests independent of wall-clock thresholds (#44)
 
 ### M2 - SPC + persistence
 - [ ] X-bar/S and I-MR charts
 - [ ] Pp/Ppk (overall sigma) next to Cp/Cpk (within sigma)
 - [ ] Validate calculations against published reference datasets
 - [ ] Configurable rule sets (Western Electric / Nelson), per characteristic
-- [ ] EF Core persistence of measurements, frozen limits and violations (SQL Server or PostgreSQL provider, migrations, Testcontainers integration tests) (#11: PostgreSQL via Npgsql, migrations, CI service-container integration tests in review)
-- [ ] Baseline management: persist frozen limits, manual re-baseline, limit history
+- [x] EF Core persistence of measurements, frozen limits and violations (#11: PostgreSQL via Npgsql, migrations, CI service-container integration tests instead of Testcontainers)
+- [ ] Baseline management: persist frozen limits, manual re-baseline, limit history (#26)
+- [ ] Measurement data retention and partitioning (#42)
+- [ ] Least-privilege database role (#43)
 
 ### M3 - Web API + dashboard
-- [ ] ASP.NET Core Web API (characteristics, limits, measurements, violations; OpenAPI) + SignalR live stream (#12: read-only API, chart state, /health, OpenAPI, problem details done; SignalR open)
+- [ ] ASP.NET Core Web API (characteristics, limits, measurements, violations; OpenAPI) + SignalR live stream (#12: read-only API, chart state, /health, OpenAPI, problem details, network exposure guard done; SignalR open)
 - [ ] Control chart component (X-bar/R) with rule-violation markers
 - [ ] Capability table from live data
 - [ ] Device status view
 - [ ] Richer dashboard: control-chart history with time-range and device/line filters, drill-down to readings
 - [ ] Dashboard violations panel with live updates
-- [ ] docker-compose dev stack (simulator, gateway, Web API, database, dashboard) (#29: compose stack, non-root digest-pinned images, CI smoke test in review)
+- [x] docker-compose dev stack (simulator, gateway, Web API, database, dashboard) (#29: non-root digest-pinned images, CI compose smoke test)
 
 ### M4 - Alerts
 - [ ] Alert model (rule, characteristic, severity, ack state)
@@ -46,8 +49,9 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [ ] De-duplication and rate limiting of alerts
 
 ### M5 - Hardening
-- [ ] Authentication and role-based authorization for API and dashboard
-- [ ] Security headers (CSP, HSTS), CORS allow-list
+- [ ] Authentication and role-based authorization for API and dashboard (#20)
+- [ ] Security headers (CSP, HSTS), CORS allow-list (#21)
+- [x] API rate limiting and request timeouts (#41)
 - [ ] Input plausibility checks for Modbus values
 - [ ] Load test: 50 devices x 10 registers at 1 Hz
 - [ ] Production Docker images (non-root, pinned base images) and deployment docs; release checklist
