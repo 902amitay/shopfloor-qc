@@ -156,6 +156,43 @@ public class AlertPostgresTests
     }
 
     [PostgresFact]
+    public async Task AlertsViolationForeignKey_RejectsUnknownId_AndRestrictsDelete()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+        var store = db.CreateStore();
+        await store.AddViolationsAsync([new ViolationRecord("press-01", "bore", 1, 26, T0)], default);
+        var alert = Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 1), default));
+
+        await using var conn = new NpgsqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        await using var deltype = new NpgsqlCommand(
+            """
+            SELECT c.confdeltype
+            FROM pg_constraint c
+            WHERE c.conname = 'FK_alerts_violations_violation_id'
+            """,
+            conn);
+        Assert.Equal("r", (await deltype.ExecuteScalarAsync())!.ToString());
+
+        await using var insert = new NpgsqlCommand(
+            """
+            INSERT INTO alerts (violation_id, device, characteristic, rule, severity, value, raised_at, state)
+            VALUES (999999, 'press-01', 'bore', 1, 'High', 26, TIMESTAMPTZ '2026-12-01 08:00:00+00', 'Open');
+            """,
+            conn);
+        var insertEx = await Assert.ThrowsAsync<PostgresException>(() => insert.ExecuteNonQueryAsync());
+        Assert.Equal("23503", insertEx.SqlState);
+
+        await using var delete = new NpgsqlCommand("DELETE FROM violations WHERE id = $1", conn);
+        delete.Parameters.Add(new NpgsqlParameter { Value = alert.ViolationId });
+        var deleteEx = await Assert.ThrowsAsync<PostgresException>(() => delete.ExecuteNonQueryAsync());
+        Assert.Equal("23503", deleteEx.SqlState);
+
+        Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default));
+        Assert.Single(await store.ListViolationsAsync(null, null, new QueryWindow(null, null, 10), default));
+    }
+
+    [PostgresFact]
     public async Task AddViolations_IsAtomic_WhenTheAlertInsertFails()
     {
         await using var db = await PostgresTestDatabase.CreateAsync();

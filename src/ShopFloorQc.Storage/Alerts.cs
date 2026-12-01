@@ -37,7 +37,7 @@ public static class AlertStates
 /// <summary>Length limits for alert fields (schema and API validation share these).</summary>
 public static class AlertFieldLimits
 {
-    /// <summary>Maximum length of an acknowledgement note.</summary>
+    /// <summary>Maximum length of an acknowledgement note, in UTF-16 code units (the same measure as <c>string.Length</c>).</summary>
     public const int NoteMaxLength = 500;
 
     /// <summary>Maximum length of the stored acknowledger identity (token issuer + subject).</summary>
