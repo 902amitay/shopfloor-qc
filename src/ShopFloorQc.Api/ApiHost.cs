@@ -20,6 +20,7 @@ public static class ApiHost
         services.AddProblemDetails();
         services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => ApiAuthentication.AddBearerSecurityScheme(document)));
         services.AddShopFloorAuthentication();
+        services.AddShopFloorProtection(builder.Configuration);
         services.AddHealthChecks().AddCheck<StoreHealthCheck>("store", tags: ["ready"]);
         services.Configure<KestrelServerOptions>(o => o.AddServerHeader = false);
 
@@ -77,11 +78,15 @@ public static class ApiHost
         app.UseStatusCodePages();  // bare 4xx/5xx (e.g. unmatched routes, rejected Host) -> problem details
         app.UseHostFiltering();
         app.UseAuthentication();
+        // Rate limiting after authentication (partition by token subject, else IP) and before authorization, so
+        // floods of unauthenticated or forbidden requests are limited too.
+        app.UseRateLimiter();
         app.UseAuthorization(); // fallback policy: authenticated user required unless an endpoint allows anonymous
+        app.UseRequestTimeouts();
 
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>($"{ApiOptions.SectionName}:{nameof(ApiOptions.ExposeOpenApi)}"))
         {
-            var openApi = app.MapOpenApi(); // /openapi/v1.json
+            var openApi = app.MapOpenApi().RequireRateLimiting(ApiProtection.RateLimitPolicy); // /openapi/v1.json
             if (app.Environment.IsDevelopment())
             {
                 openApi.AllowAnonymous(); // outside Development the document needs a token (fallback policy)
@@ -90,8 +95,9 @@ public static class ApiHost
 
         // Status-only responses: health details (device names, errors) are not exposed over HTTP.
         // Both are anonymous (container health checks and load balancers have no token) and status-only.
-        app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+        // Not rate limited and no request timeout: health checks must not be throttled.
+        app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous().DisableRateLimiting().DisableRequestTimeout();
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().DisableRateLimiting().DisableRequestTimeout();
         app.MapQcEndpoints();
         return app;
     }

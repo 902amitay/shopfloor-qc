@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -11,14 +12,17 @@ namespace ShopFloorQc.Api.Tests;
 /// <summary>
 /// Test host with a replaceable store and environment. Bearer authentication is configured with a runtime test key
 /// (unless <paramref name="configureAuth"/> is false) and clients send a token with <paramref name="clientRole"/>
-/// (none when null).
+/// (none when null). <paramref name="rateLimitClock"/> replaces the rate limiter's clock, and
+/// <paramref name="remoteAddress"/> sets the connection's remote address (the test server leaves it empty).
 /// </summary>
 public sealed class ApiFactory(
     IQcStore store,
     string environment = "Development",
     IReadOnlyDictionary<string, string>? settings = null,
     string? clientRole = ApiAuthentication.Roles.Viewer,
-    bool configureAuth = true) : WebApplicationFactory<Program>
+    bool configureAuth = true,
+    TimeProvider? rateLimitClock = null,
+    System.Net.IPAddress? remoteAddress = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -40,6 +44,16 @@ public sealed class ApiFactory(
         {
             services.RemoveAll<IQcStore>();
             services.AddSingleton(store);
+            if (rateLimitClock is not null)
+            {
+                services.RemoveAllKeyed<TimeProvider>(ApiProtection.RateLimitPolicy);
+                services.AddKeyedSingleton(ApiProtection.RateLimitPolicy, rateLimitClock);
+            }
+
+            if (remoteAddress is not null)
+            {
+                services.AddSingleton<IStartupFilter>(new RemoteAddressFilter(remoteAddress));
+            }
         });
     }
 
@@ -51,5 +65,18 @@ public sealed class ApiFactory(
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestJwt.Create([clientRole]));
         }
+    }
+
+    private sealed class RemoteAddressFilter(System.Net.IPAddress address) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = address;
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 }

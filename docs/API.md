@@ -43,7 +43,9 @@ JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Micro
   text only (`Healthy` / `Unhealthy`), no check names, device names or exception text.
 - 401 (no, expired, not-yet-valid, wrong issuer/audience, bad signature or unsigned token) and 403 (valid token without a
   read role; role names are case-sensitive) are problem details. `WWW-Authenticate` is a bare `Bearer` with no
-  validation details. Clock skew is 30 s; tokens must be signed and carry `exp`.
+  validation details. Clock skew is 30 s; tokens must be signed and carry `exp`. Only the configured signing algorithm is
+  accepted (`ValidAlgorithms`; default `HS256` with `SigningKeys`, `RS256` with an `Authority`), so a token signed with
+  the right key but another algorithm is rejected.
 - Configuration lives under `Authentication:Schemes:Bearer`, from environment variables or user-secrets only; nothing
   secret is committed. Outside Development the API **refuses to start** unless it has `ValidAudience(s)` and either
   `Authority` (absolute https URL of the identity provider; keys come from its metadata) or `ValidIssuer(s)` plus
@@ -56,6 +58,7 @@ JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Micro
 | `Authentication__Schemes__Bearer__ValidIssuer` (or `ValidIssuers__0`, ...) | Accepted `iss` |
 | `Authentication__Schemes__Bearer__ValidAudiences__0` (or `ValidAudience`) | Accepted `aud` |
 | `Authentication__Schemes__Bearer__SigningKeys__0__Issuer` / `__Value` | Symmetric key (base64, >= 32 bytes) for that issuer. Local/demo use |
+| `Authentication__Schemes__Bearer__ValidAlgorithms__0` | Accepted signing algorithm (optional). Default `HS256` with signing keys, `RS256` with an authority. Unsupported values (e.g. `none`) refuse start-up |
 
 Development tokens come from `dotnet user-jwts`, which stores the signing key in user-secrets (`UserSecretsId`
 `shopfloorqc-api`). `appsettings.Development.json` holds only its issuer (`dotnet-user-jwts`) and audience
@@ -71,14 +74,36 @@ For the compose stack, `tools/dev-token.sh [role] [minutes]` signs a short-lived
 `.env` ([DOCKER.md](DOCKER.md)). Tests sign tokens with a key generated at run time. The loopback guard
 (`Api:AllowRemoteAccess`) is independent of authentication and unchanged.
 
+## Rate limiting and request timeouts
+
+#41, built on the ASP.NET Core rate limiting and request timeout middleware (shared framework, no extra packages).
+
+- **Rate limit:** a sliding window per client, applied to `/api/v1` and the OpenAPI document.
+  - An authenticated request is counted against its token's issuer + `sub`, so one user cannot use up another user's budget. A new token for the same subject shares the budget.
+  - Anything else (no token or an invalid one) is counted against the remote IP address.
+  - The limiter runs after authentication and before authorization, so floods of 401 and 403 requests (token guessing, wrong role) are throttled too.
+  - A rejection is `429` problem details with `Retry-After` in whole seconds (rounded up), with no queueing. The value is exact: the time until enough of the client's permits leave the window, which can be up to the full window (60 s by default). If a limiter reports no retry time, the full window is sent.
+  - The window is split into 6 segments; a permit taken in one segment returns when that segment leaves the window.
+  - The log records only the partition kind (`user`/`ip`), not the subject or the address.
+- **Request timeout:** each `/api/v1` request has a deadline (`Api:RequestTimeoutSeconds`). On expiry, `HttpContext.RequestAborted` is cancelled.
+  - The endpoints pass that token to the store, and the store passes it to every EF Core query. Npgsql then sends a cancel request, and PostgreSQL stops the statement (`57014 canceling statement due to user request`).
+  - The client gets `504` problem details.
+  - A test proves the cancellation inside PostgreSQL by blocking a query on a table lock.
+- `/health` and `/health/live` are neither rate limited nor subject to the timeout, so health checks are never throttled.
+- `X-Forwarded-For`, `X-Real-IP` and `Forwarded` are ignored for partitioning: they are client-controlled, and rotating them does not escape the limit (tested). Behind a reverse proxy, the remote address is therefore the proxy's address, so anonymous clients behind one proxy share a budget. Authenticated users are unaffected.
+- The request timeout middleware does nothing while a debugger is attached (framework behaviour).
+
 ## Configuration
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Urls` | `http://127.0.0.1:5080` | Listen address. Loopback by default (no TLS or rate limiting yet, #41) |
+| `Urls` | `http://127.0.0.1:5080` | Listen address. Loopback by default (no TLS yet) |
 | `AllowedHosts` | `localhost;127.0.0.1;[::1]` | Host header filter |
 | `Api:BaselineSize` | 25 | Points used for provisional limits (match the gateway's `SpcBaselineSize`) |
 | `Api:AllowRemoteAccess` | false | Unless this is true: (1) start-up fails when `Urls`, any `Kestrel:Endpoints:*:Url` (appsettings, env such as `Kestrel__Endpoints__Http__Url`, or command line such as `--Kestrel:Endpoints:Http:Url`) is not loopback (a hostname other than `localhost` counts as all interfaces), when `HTTP_PORTS`/`HTTPS_PORTS` is set, or when `AllowedHosts` is missing or not loopback-only (e.g. `*`, `0.0.0.0`, `+`); (2) after the server starts, the addresses it actually bound are checked and any non-loopback address stops the host with exit code 3; requests are aborted until that check has passed. Set it only on a trusted network: tokens travel in clear text without TLS |
+| `Api:RateLimitPermits` | 120 | Requests per client in the window (#41). A client is the token's issuer + subject when authenticated, else the remote IP address |
+| `Api:RateLimitWindowSeconds` | 60 | Sliding window (6 segments) |
+| `Api:RequestTimeoutSeconds` | 10 | Deadline per `/api/v1` request; on expiry the request token is cancelled, which cancels the EF Core / Npgsql query in PostgreSQL, and the client gets 504 |
 | `Api:ExposeOpenApi` | false (true in `appsettings.Development.json`) | Serve `/openapi/v1.json` |
 
 ```bash
@@ -94,4 +119,4 @@ Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Ref
 Host header outside `AllowedHosts` gets 400 problem details.
 
 Not yet included: SignalR live stream (rest of #12), OIDC sign-in and dashboard login (#20 follow-ups), CORS allow-list, CSP/HSTS (#21),
-rate limiting and request timeouts (#41).
+forwarded-header handling for a trusted reverse proxy.

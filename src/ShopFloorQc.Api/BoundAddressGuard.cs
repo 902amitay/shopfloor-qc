@@ -58,6 +58,6 @@ public sealed partial class BoundAddressGuard(IServer server, IHostApplicationLi
         return next(context);
     }
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Critical, Message = "Refusing to serve: {Problems}. Remote access is opt-in: set Api:AllowRemoteAccess=true only on a trusted network (no TLS or rate limiting yet, #41). Stopping.")]
+    [LoggerMessage(EventId = 1, Level = LogLevel.Critical, Message = "Refusing to serve: {Problems}. Remote access is opt-in: set Api:AllowRemoteAccess=true only on a trusted network (no TLS yet). Stopping.")]
     private static partial void LogRefused(ILogger logger, string problems);
 }

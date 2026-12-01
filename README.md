@@ -28,9 +28,9 @@ chart state to a **React dashboard**.
 
 > [!NOTE]
 > ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design.
-> The Web API requires JWT bearer tokens with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20));
-> it still has no rate limiting ([#41](https://github.com/902amitay/shopfloor-qc/issues/41)), so keep it on loopback or
-> a trusted network. See [Roadmap](#roadmap).
+> The Web API requires JWT bearer tokens with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
+> and applies per-client rate limits and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41));
+> keep it on loopback or a trusted network until it has been reviewed for wider exposure. See [Roadmap](#roadmap).
 
 ## Why
 
@@ -269,7 +269,9 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | `Api:BaselineSize` | `25` | Points used for provisional limits before the gateway stores frozen ones |
 | `Api:ExposeOpenApi` | `false` | Serve `/openapi/v1.json` outside Development |
 | `Api:AllowRemoteAccess` | `false` | Explicit opt-in to listen beyond loopback (see below) |
-| `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences`; environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
+| `Api:RateLimitPermits` / `Api:RateLimitWindowSeconds` | `120` / `60` | Sliding-window rate limit per client (token issuer + subject, else remote IP) |
+| `Api:RequestTimeoutSeconds` | `10` | Per-request deadline for `/api/v1`; cancels the database query and returns 504 |
+| `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences` and optional `ValidAlgorithms` (default HS256 with keys, RS256 with an authority); environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
 
 **Docker Compose** (`.env`, from `.env.example`): `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (required),
 `API_JWT_ISSUER`, `API_JWT_AUDIENCE`, `API_JWT_SIGNING_KEY` (required), `API_PORT` (default `5080`),
@@ -287,7 +289,8 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | GET | `/health`, `/health/live` | Readiness and liveness (anonymous, status only) |
 
 Every `/api/v1` endpoint requires a bearer token with a read role (`Viewer`, `QualityEngineer` or `Admin`);
-missing or invalid tokens get 401, valid tokens without a read role get 403, both as problem details.
+missing or invalid tokens get 401, valid tokens without a read role get 403, both as problem details. Clients over the
+rate limit get 429 with `Retry-After`; requests that exceed the timeout get 504.
 
 Full reference with parameters and error responses: [docs/API.md](docs/API.md).
 
@@ -295,6 +298,8 @@ Full reference with parameters and error responses: [docs/API.md](docs/API.md).
 
 - **Authentication.** JWT bearer tokens with Viewer / QualityEngineer / Admin role policies; the API fails closed
   (refuses to start outside Development) without token-validation settings, and no signing key is committed.
+- **Rate limiting and timeouts.** Per-client sliding-window limits (429 with `Retry-After`) and per-request timeouts
+  that cancel the database query (504); health endpoints are exempt.
 - **Loopback by default.** The API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if
   `AllowedHosts` is a wildcard. The addresses Kestrel actually bound are checked again after start-up.
   `Api:AllowRemoteAccess=true` is the explicit opt-in, used only inside the compose network.
@@ -331,7 +336,7 @@ shopfloor-qc/
 The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
 
 - [ ] API authentication and role-based authorization ([#20](https://github.com/902amitay/shopfloor-qc/issues/20); API part done, dashboard sign-in open)
-- [ ] API rate limiting and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41))
+- [x] API rate limiting and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41))
 - [ ] Measurement data retention and partitioning ([#42](https://github.com/902amitay/shopfloor-qc/issues/42))
 - [ ] Least-privilege database role ([#43](https://github.com/902amitay/shopfloor-qc/issues/43))
 - [ ] Deterministic gateway/simulator integration tests ([#44](https://github.com/902amitay/shopfloor-qc/issues/44))
