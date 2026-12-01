@@ -1,114 +1,243 @@
+<div align="center">
+
 # ShopFloor QC
 
-Manufacturing quality-inspection platform: a multi-threaded **Modbus TCP gateway** that polls shop-floor devices, a **.NET statistical process control (SPC) library**, and a **React dashboard** for capability and control-chart status.
+**Real-time statistical process control for the shop floor: from Modbus TCP registers to control charts.**
 
-> **Status:** initial skeleton (MVP in progress). Not production-ready. See [docs/ROADMAP.md](docs/ROADMAP.md).
->
-> **License:** MIT (see [LICENSE](LICENSE)). The repository is private; any public release requires the owner's approval.
+[![CI](https://github.com/902amitay/shopfloor-qc/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/902amitay/shopfloor-qc/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](global.json)
+[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](compose.yaml)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](dashboard/package.json)
 
-## Scope
+[Features](#features) ·
+[Architecture](#architecture) ·
+[Quick start](#quick-start) ·
+[Configuration](#configuration) ·
+[Security](#security) ·
+[Roadmap](#roadmap)
 
-| Component | Path | What it does today |
-|---|---|---|
-| SPC library | `src/ShopFloorQc.Spc` | Mean / sample std-dev / range, X-bar/R control limits (n = 2..10), individuals (I-MR) limits, Cp/Cpk, Western Electric rules 1-4 |
-| Gateway | `src/ShopFloorQc.Gateway` | .NET 10 worker: one polling task per device (FluentModbus TCP client, async connect with timeouts), per-device register maps (holding FC03 / input FC04, int16 / uint16 / float32, scale + offset, named characteristics), stale-reading detection, bounded `Channel<T>`, a single SPC consumer with frozen baseline limits, capped exponential backoff, fault isolation per device, health checks and metrics, validated configuration |
-| Storage contract | `src/ShopFloorQc.Storage` | `IQcStore` boundary between gateway (writer) and API (reader): measurements, frozen limits, violations, device status; in-memory implementation |
-| PostgreSQL store | `src/ShopFloorQc.Storage.Postgres` | EF Core 10 + Npgsql `IQcStore`, migrations, gateway write path with bounded buffer, batching and retries ([docs/STORAGE.md](docs/STORAGE.md)) |
-| Web API | `src/ShopFloorQc.Api` | Read-only ASP.NET Core minimal API: devices, characteristics, measurements, individuals-chart state with rule hits, violations; `/health` and `/health/live`; OpenAPI (dev); RFC 9457 problem details; input validation ([docs/API.md](docs/API.md)) |
-| Simulator | `tools/ModbusSimulator` | Modbus TCP slave (FluentModbus server) with update counter and scenarios (steady, drift, shift, noise bursts, disconnects); used by integration tests and local dev ([docs/SIMULATOR.md](docs/SIMULATOR.md)) |
-| Dashboard | `dashboard/` | React + Vite + TypeScript; capability table on demo data (live data in a later milestone) |
-| Tests | `tests/` | xUnit unit tests (SPC, gateway services), gateway <-> simulator integration tests over real loopback TCP, Web API integration tests with `WebApplicationFactory`; store contract, migration and gateway -> PostgreSQL -> API tests against PostgreSQL 17; Vitest for the dashboard. CI runs .NET on Linux and Windows |
+</div>
 
-Out of scope for the MVP: writing to devices (the gateway is read-only), PLC programming, ERP/MES integration.
+---
+
+ShopFloor QC is a manufacturing quality-inspection platform. A multi-device **Modbus TCP gateway** polls PLCs and
+measuring stations, a **.NET SPC library** evaluates every reading against frozen control limits and the Western
+Electric rules, **PostgreSQL** stores measurements, limits and rule violations, and an **ASP.NET Core Web API** serves
+chart state to a **React dashboard**.
+
+> [!NOTE]
+> ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design
+> and the Web API does not yet authenticate requests ([#20](https://github.com/902amitay/shopfloor-qc/issues/20)),
+> so keep it on loopback or a trusted network. See [Roadmap](#roadmap).
+
+## Why
+
+Process drift on a production line is cheapest to fix the moment it starts. Most plants already expose the numbers
+they need (diameters, temperatures, spindle speeds) over Modbus, but the data rarely reaches an SPC chart before the
+batch is finished. ShopFloor QC closes that gap: it reads the values directly from the devices, applies textbook SPC,
+and flags out-of-control signals while the parts are still being made, without writing anything back to the line.
+
+## Features
+
+**Gateway** (`src/ShopFloorQc.Gateway`)
+- One polling task and one Modbus client per device: devices are polled in parallel and a failing device never
+  blocks the others.
+- Per-device register maps: holding (FC03) and input (FC04) registers, `Int16` / `UInt16` / `Float32`, configurable
+  word order, scale and offset, named characteristics. Adjacent registers are merged into one request (max 125).
+- Capped exponential backoff with automatic reconnect, and fault isolation per device.
+- Stale-reading detection through a device-maintained update counter, so polling faster than a device refreshes does
+  not shrink sigma ([docs/STALE-READINGS.md](docs/STALE-READINGS.md)).
+- Bounded `Channel<T>` with `DropOldest` back-pressure; every dropped reading is counted.
+- Health checks (`devices`, `channel`) and `System.Diagnostics.Metrics` instruments on the `ShopFloorQc.Gateway`
+  meter (OpenTelemetry-compatible).
+- Validated configuration: invalid settings fail fast at start-up.
+
+**SPC library** (`src/ShopFloorQc.Spc`)
+- X-bar/R control limits (n = 2..10) and individuals (I-MR) limits.
+- Process capability Cp / Cpk.
+- Western Electric rules 1-4.
+- Frozen baseline limits: the first `SpcBaselineSize` readings (default 25) set the limits, so a shift cannot inflate
+  its own sigma and hide itself.
+
+**Storage** (`src/ShopFloorQc.Storage`, `src/ShopFloorQc.Storage.Postgres`)
+- `IQcStore` contract shared by the gateway (writer) and the API (reader), with in-memory and PostgreSQL
+  implementations.
+- EF Core 10 + Npgsql with migrations; the gateway writes through a bounded buffer with batching and retries, so
+  polling never blocks on the database ([docs/STORAGE.md](docs/STORAGE.md)).
+
+**Web API** (`src/ShopFloorQc.Api`)
+- Read-only ASP.NET Core minimal API: devices, characteristics, measurements, individuals-chart state with rule hits,
+  and violations ([docs/API.md](docs/API.md)).
+- RFC 9457 problem details, input validation, OpenAPI document, `/health` (readiness) and `/health/live` (liveness).
+- Start-up network exposure guard (see [Security](#security)).
+
+**Modbus simulator** (`tools/ModbusSimulator`)
+- Modbus TCP server with `steady`, `drift`, `shift`, `noise-burst` and `disconnect` scenarios, used for local
+  development and integration tests ([docs/SIMULATOR.md](docs/SIMULATOR.md)).
+
+**Dashboard** (`dashboard/`)
+- React 19 + Vite + TypeScript capability table. It currently renders demo data; live API data is on the roadmap.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph OT["OT network (isolated)"]
-        D1["Device / PLC 1<br/>Modbus TCP"]
-        D2["Device / PLC N<br/>Modbus TCP"]
+        D1["PLC / gauge 1<br/>Modbus TCP"]
+        DN["PLC / gauge N<br/>Modbus TCP"]
         SIM["ModbusSimulator<br/>(dev / CI)"]
     end
 
     subgraph GW["ShopFloorQc.Gateway (.NET 10 worker)"]
-        P1["DevicePoller 1<br/>(own task + client)"]
-        P2["DevicePoller N"]
+        P["DevicePoller<br/>one task + client per device"]
         CH[["Bounded Channel&lt;Measurement&gt;<br/>DropOldest"]]
-        SPC["SpcMonitorService<br/>frozen baseline limits + WE rules"]
+        SPC["SpcMonitorService<br/>frozen limits + WE rules"]
+        BUF["Persistence buffer<br/>batching + retries"]
     end
 
-    LIB["ShopFloorQc.Spc<br/>X-bar/R, I-MR, Cp/Cpk, WE 1-4"]
-    API["ASP.NET Core Web API<br/>(read-only; SignalR planned)"]
-    DB[("PostgreSQL<br/>EF Core + Npgsql")]
+    LIB["ShopFloorQc.Spc"]
+    DB[("PostgreSQL 17<br/>EF Core + Npgsql")]
+    API["ShopFloorQc.Api<br/>ASP.NET Core, read-only"]
     UI["React dashboard"]
 
-    D1 -- "FC03 holding / FC04 input registers" --> P1
-    D2 --> P2
-    SIM -.-> P1
-    P1 --> CH
-    P2 --> CH
-    CH --> SPC
-    SPC --> LIB
-    SPC -.-> DB
-    DB -.-> API
-    API -.-> UI
+    D1 -- "FC03 / FC04 reads" --> P
+    DN --> P
+    SIM -.-> P
+    P --> CH --> SPC
+    SPC --- LIB
+    SPC --> BUF --> DB
+    DB --> API
+    API -. "live data (planned)" .-> UI
 ```
+
+| Component | Path | Responsibility |
+|---|---|---|
+| Gateway | `src/ShopFloorQc.Gateway` | Polls devices, evaluates SPC, writes measurements, limits, violations and device status |
+| SPC library | `src/ShopFloorQc.Spc` | Pure, dependency-free statistics: control limits, capability, rules |
+| Storage contract | `src/ShopFloorQc.Storage` | `IQcStore` boundary and in-memory implementation |
+| PostgreSQL store | `src/ShopFloorQc.Storage.Postgres` | EF Core `DbContext`, migrations, `IQcStore` over Npgsql |
+| Web API | `src/ShopFloorQc.Api` | Read-only HTTP API over the store |
+| Simulator | `tools/ModbusSimulator` | Modbus TCP device with fault and process scenarios |
+| Dashboard | `dashboard/` | React UI |
 
 Design notes:
 
-- **One task and one Modbus client per device.** FluentModbus clients are not thread-safe, so each poller owns its client; devices are polled in parallel and a dead device only backs itself off (poll interval, doubling up to `MaxBackoffMs`, default 30 s). The connection is dropped after any error and re-established on the next attempt.
-- **Register maps.** Each device lists its characteristics (name, area, address, data type, scale, offset). Adjacent registers of the same area are merged into one request (max 125 registers); gaps are never bridged because devices often reject unmapped addresses. Without a map the legacy `StartAddress`/`RegisterCount`/`Scale` block of int16 holding registers is used (characteristics `HR{address}`). SPC state is kept per (device, characteristic).
-- **Back-pressure.** Pollers write to a bounded channel (`DropOldest`), so a slow consumer can never exhaust memory. Every drop is counted (`shopfloorqc.gateway.measurements.dropped` metric) and logged on the first drop and every 1000th.
-- **Frozen SPC limits.** For each register the first `SpcBaselineSize` readings (default 25, minimum 8) establish individuals-chart limits (center = mean, sigma = MR-bar / 1.128). Later readings are tested against those frozen limits, so an outlier or a sustained shift cannot inflate its own sigma and hide itself. Re-baselining is planned (M2).
-- **Stale readings (#30).** Polling faster than a device refreshes would feed repeated values to SPC and shrink sigma. With `UpdateCounterAddress` set, the gateway reads a device-maintained update counter in the same Modbus response and skips polls whose counter has not changed; see [docs/STALE-READINGS.md](docs/STALE-READINGS.md). The simulator exposes the counter at HR0 and the measurements at HR1..HRn.
 - **Read-only by design.** The gateway only issues read function codes; there is no write path to devices.
-- **Health and metrics.** Health checks `devices` (fresh data within `StaleAfterMs`, default max(5 polls, 10 s); Degraded when some devices are stale or failing, Unhealthy when all are) and `channel` (Degraded at 80 % fill or new drops). Status changes are logged; an HTTP `/health` endpoint arrives with the Web API (M3). Metrics on meter `ShopFloorQc.Gateway`: `poll.duration` (s, outcome ok/stale/error), `poll.errors` (error.type), `polls.stale_skipped`, `device.updates_missed`, `measurements.dropped`, `measurements.invalid`, gauges `channel.depth` and `devices.connected` (all prefixed `shopfloorqc.gateway.`).
+- **Frozen limits.** Limits are computed once from the baseline (center = mean, sigma = MR-bar / 1.128) and later
+  readings are tested against them, which is how SPC is applied on a real line.
 - **Testable time.** Pollers and health checks take a `TimeProvider`; backoff is tested with `FakeTimeProvider`.
 
-## Quickstart
+## Tech stack
 
-Prerequisites: .NET SDK 10.0.100 or later feature band (see `global.json`), Node.js 22.12+ or 24 (`dashboard/package.json` engines; CI uses 24).
+| Area | Technology |
+|---|---|
+| Runtime | .NET 10 (C#, nullable enabled, warnings as errors, recommended analyzers) |
+| Industrial protocol | [FluentModbus](https://github.com/Apollo3zehn/FluentModbus) (Modbus TCP client and server) |
+| Web | ASP.NET Core minimal APIs, `Microsoft.AspNetCore.OpenApi`, health checks |
+| Data | PostgreSQL 17, Entity Framework Core 10, Npgsql |
+| Frontend | React 19, Vite, TypeScript, Vitest, oxlint |
+| Testing | xUnit, `WebApplicationFactory`, `FakeTimeProvider`, real loopback TCP against the simulator |
+| Delivery | Docker multi-stage images, Docker Compose, GitHub Actions, Dependabot, gitleaks |
+
+## Quick start
+
+### Docker Compose (full stack)
+
+Requires Docker with Compose v2. Starts PostgreSQL, the simulator, the gateway, the Web API and the dashboard.
+Only the API and the dashboard are published, and only on `127.0.0.1`.
 
 ```bash
-# .NET: build and run all tests (unit + integration against an in-process simulator)
+git clone https://github.com/902amitay/shopfloor-qc.git
+cd shopfloor-qc
+
+cp .env.example .env
+# Set POSTGRES_PASSWORD in .env to a long random value, e.g. `openssl rand -hex 24`.
+# It is intentionally empty in the example and compose refuses to start without it.
+
+docker compose up -d --build --wait
+
+curl http://127.0.0.1:5080/health
+curl http://127.0.0.1:5080/api/v1/devices
+# Dashboard: http://127.0.0.1:5173/
+
+docker compose down -v
+```
+
+The simulator runs the `shift` scenario (the shift starts after 120 samples), so the `sim-01` device is expected
+to go out of control; rule violations appear at `/api/v1/violations`. Details: [docs/DOCKER.md](docs/DOCKER.md).
+
+### Local development
+
+Prerequisites: [.NET SDK 10.0.100](https://dotnet.microsoft.com/download/dotnet/10.0) or a later feature band
+(see `global.json`) and Node.js 22.12+ or 24.
+
+```bash
+# Build and run all .NET tests (unit + integration against an in-process simulator)
 dotnet test ShopFloorQc.sln
 
-# Run the simulator (binds 127.0.0.1:5020) and the gateway in two terminals
+# Simulator (binds 127.0.0.1:5020) and gateway, in two terminals
 dotnet run --project tools/ModbusSimulator -- --port 5020 --registers 4
 dotnet run --project src/ShopFloorQc.Gateway
 
-# Web API (OpenAPI at /openapi/v1.json in Development)
+# Web API (OpenAPI document at /openapi/v1.json in Development)
 ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/ShopFloorQc.Api
 curl http://127.0.0.1:5080/health
 
 # Dashboard
 cd dashboard
 npm ci
-npm test
 npm run dev
 ```
 
-### Quickstart with Docker Compose
-
-Requires Docker with Compose v2. Runs PostgreSQL, the simulator, the gateway, the Web API and the dashboard; only the
-API and the dashboard are published, and only on 127.0.0.1. Details: [docs/DOCKER.md](docs/DOCKER.md).
+By default the API uses the in-memory store and the gateway does not persist. To run both against PostgreSQL, set
+the connection string with user-secrets or the environment and select the provider:
 
 ```bash
-cp .env.example .env    # then set POSTGRES_PASSWORD (empty in the example; compose refuses to start without it)
-docker compose up -d --build --wait
-curl http://127.0.0.1:5080/health
-curl http://127.0.0.1:5080/api/v1/devices
-# dashboard: http://127.0.0.1:5173/
-docker compose down -v
+dotnet tool restore
+ConnectionStrings__ShopFloorQc="Host=localhost;Database=shopfloorqc;Username=shopfloorqc;Password=<...>" \
+  dotnet ef database update --project src/ShopFloorQc.Storage.Postgres
+
+Storage__Provider=Postgres dotnet run --project src/ShopFloorQc.Gateway
+Storage__Provider=Postgres dotnet run --project src/ShopFloorQc.Api
 ```
 
-Gateway configuration lives in `src/ShopFloorQc.Gateway/appsettings.json` (section `Gateway`). A device with a register map:
+### Tests
+
+| Suite | Command | Notes |
+|---|---|---|
+| .NET (all) | `dotnet test ShopFloorQc.sln` | SPC, gateway, API, storage and gateway-to-simulator integration tests |
+| PostgreSQL | `SHOPFLOORQC_TEST_POSTGRES="<admin connection string>" dotnet test ShopFloorQc.sln` | Each test creates and drops its own database; skipped when the variable is unset |
+| Dashboard | `cd dashboard && npm ci && npm run lint && npm test && npm run build` | oxlint, Vitest, TypeScript build |
+
+CI runs the .NET suite on Ubuntu and Windows, the PostgreSQL suite against a PostgreSQL 17 service container, the
+dashboard checks, a Docker Compose smoke test of the full stack, and a gitleaks secret scan.
+
+## Configuration
+
+All settings use standard .NET configuration: `appsettings.json`, environment variables (`__` as the section
+separator), or user-secrets. Never commit connection strings or real plant addresses.
+
+**Gateway** (section `Gateway`, `src/ShopFloorQc.Gateway/appsettings.json`)
+
+| Setting | Default | Description |
+|---|---|---|
+| `Gateway:Devices:N:Name` | - | Device name, e.g. `press-01` (also used in API routes) |
+| `Gateway:Devices:N:Host` / `Port` / `UnitId` | `127.0.0.1` / `502` / `0` | Modbus TCP endpoint |
+| `Gateway:Devices:N:PollIntervalMs` | `1000` | Polling interval |
+| `Gateway:Devices:N:MaxBackoffMs` | `30000` | Upper bound of the reconnect backoff |
+| `Gateway:Devices:N:TimeoutMs` | `2000` | Connect and read timeout |
+| `Gateway:Devices:N:Registers` | - | Register map (`Characteristic`, `Area`, `Address`, `DataType`, `Scale`, `Offset`) |
+| `Gateway:Devices:N:UpdateCounterAddress` | unset | Device update counter used to skip stale readings |
+| `Gateway:SpcBaselineSize` | `25` | Readings per characteristic used to freeze limits |
+| `Gateway:ChannelCapacity` | `10000` | Bounded channel size |
+| `Gateway:HealthFilePath` | unset | File that receives the health status (container health checks) |
+
+Example device with a register map:
 
 ```json
 {
-  "Name": "cmm-01", "Host": "127.0.0.1", "Port": 5020, "PollIntervalMs": 500, "MaxBackoffMs": 30000,
-  "WordOrder": "HighWordFirst",
+  "Name": "cmm-01", "Host": "127.0.0.1", "Port": 5020, "PollIntervalMs": 500,
   "UpdateCounterArea": "Input", "UpdateCounterAddress": 0,
   "Registers": [
     { "Characteristic": "bore-diameter-mm", "Area": "Input",   "Address": 1, "DataType": "Float32" },
@@ -118,40 +247,98 @@ Gateway configuration lives in `src/ShopFloorQc.Gateway/appsettings.json` (secti
 }
 ```
 
- Override per environment with environment variables, e.g. `Gateway__Devices__0__Host=10.0.0.15`. Do not commit real plant addresses.
+Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 
-## SPC reference
+**Storage** (section `Storage`, both hosts)
 
-| Function | Formula |
-|---|---|
-| X-bar chart | CL = X̿, UCL/LCL = X̿ ± A2·R̄ |
-| R chart | CL = R̄, UCL = D4·R̄, LCL = D3·R̄ |
-| Sigma (within) | R̄ / d2 |
-| Cp | (USL − LSL) / 6σ |
-| Cpk | min(USL − μ, μ − LSL) / 3σ |
-| WE rule 1 | 1 point beyond 3σ |
-| WE rule 2 | 2 of 3 consecutive beyond 2σ, same side |
-| WE rule 3 | 4 of 5 consecutive beyond 1σ, same side |
-| WE rule 4 | 8 consecutive on one side of CL |
+| Setting | Default | Description |
+|---|---|---|
+| `ConnectionStrings:ShopFloorQc` | - | PostgreSQL connection string (environment or user-secrets only) |
+| `Storage:Provider` | API: `InMemory`, gateway: `None` | `None`, `InMemory` or `Postgres` |
+| `Storage:MigrateOnStartup` | `false` | Apply pending EF Core migrations at start-up |
+| `Storage:QueueCapacity` / `BatchSize` / `FlushIntervalMs` | `20000` / `500` / `1000` | Gateway write buffer |
+| `Storage:MaxWriteAttempts` | `5` | Write attempts per batch before it is dropped and counted |
 
-Constants A2, D3, D4, d2 are the standard tabulated values for n = 2..10.
+**Web API** (section `Api`)
 
-## Known limitations
+| Setting | Default | Description |
+|---|---|---|
+| `Urls` | `http://127.0.0.1:5080` | Listen address |
+| `AllowedHosts` | `localhost;127.0.0.1;[::1]` | Accepted Host headers |
+| `Api:BaselineSize` | `25` | Points used for provisional limits before the gateway stores frozen ones |
+| `Api:ExposeOpenApi` | `false` | Serve `/openapi/v1.json` outside Development |
+| `Api:AllowRemoteAccess` | `false` | Explicit opt-in to listen beyond loopback (see below) |
 
-- The Web API is read-only and **unauthenticated** (#20); it binds to loopback by default and refuses non-loopback binds unless explicitly allowed. No rate limiting or request timeouts yet (#41).
-- The SignalR live stream is not implemented (rest of #12); the dashboard still shows demo data.
-- No data retention or partitioning for measurements and violations (#42).
-- The hosts and the compose stack connect to PostgreSQL as the database owner; a least-privilege role is #43.
-- Some gateway/simulator integration tests depend on wall-clock thresholds and occasionally fail on loaded CI runners (#44).
+**Docker Compose** (`.env`, from `.env.example`): `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (required),
+`API_PORT` (default `5080`), `DASHBOARD_PORT` (default `5173`).
 
-## Roadmap
+## API overview
 
-MVP (6-7 weeks): gateway hardening, SPC completeness with EF Core SQL persistence, ASP.NET Core Web API, a richer React dashboard with live data, alerting, Docker/docker-compose and security hardening. Details and the issue plan: [docs/ROADMAP.md](docs/ROADMAP.md).
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/devices` | Devices with last status and their characteristics |
+| GET | `/api/v1/devices/{device}/characteristics` | Characteristics with measurement count and last timestamp |
+| GET | `/api/v1/devices/{device}/characteristics/{characteristic}/measurements` | Measurements in a time window (`from`, `to`, `limit`) |
+| GET | `/api/v1/devices/{device}/characteristics/{characteristic}/chart` | Individuals chart: limits, points, moving ranges, rule hits, status |
+| GET | `/api/v1/violations` | Stored rule violations, newest first |
+| GET | `/health`, `/health/live` | Readiness and liveness |
+
+Full reference with parameters and error responses: [docs/API.md](docs/API.md).
 
 ## Security
 
-Modbus TCP has no authentication or encryption. See [SECURITY.md](SECURITY.md) for the threat model summary and how to report issues.
+- **Loopback by default.** Until authentication lands ([#20](https://github.com/902amitay/shopfloor-qc/issues/20)),
+  the API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if
+  `AllowedHosts` is a wildcard. The addresses Kestrel actually bound are checked again after start-up.
+  `Api:AllowRemoteAccess=true` is the explicit opt-in, used only inside the compose network.
+- **Secrets from the environment.** Connection strings come from environment variables or user-secrets; `.env` is
+  git-ignored and excluded from Docker build contexts, and compose refuses to start without a database password.
+- **Hardened containers.** Digest-pinned base images, non-root runtime users (verified in CI), read-only root file
+  systems, `cap_drop: [ALL]`, `no-new-privileges`, and internal-only networks for Modbus and PostgreSQL.
+- **Supply chain.** Central package version pinning, lockfiles, Dependabot, vulnerable-package checks, SHA-pinned
+  GitHub Actions and gitleaks on every pull request.
+- **Modbus TCP has no authentication or encryption.** Keep devices on an isolated OT network segment.
+
+The threat model and the vulnerability reporting process are in [SECURITY.md](SECURITY.md).
+
+## Project structure
+
+```text
+shopfloor-qc/
+├── src/
+│   ├── ShopFloorQc.Api/               # ASP.NET Core Web API
+│   ├── ShopFloorQc.Gateway/           # Modbus TCP gateway (worker service)
+│   ├── ShopFloorQc.Spc/               # SPC library
+│   ├── ShopFloorQc.Storage/           # IQcStore contract + in-memory store
+│   └── ShopFloorQc.Storage.Postgres/  # EF Core / PostgreSQL store and migrations
+├── tools/ModbusSimulator/             # Modbus TCP device simulator
+├── dashboard/                         # React + Vite + TypeScript UI
+├── tests/                             # xUnit unit and integration tests
+├── docs/                              # API, storage, Docker, simulator, roadmap
+├── compose.yaml                       # Full demo stack
+└── ShopFloorQc.sln
+```
+
+## Roadmap
+
+The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
+
+- [ ] API authentication and role-based authorization ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
+- [ ] API rate limiting and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41))
+- [ ] Measurement data retention and partitioning ([#42](https://github.com/902amitay/shopfloor-qc/issues/42))
+- [ ] Least-privilege database role ([#43](https://github.com/902amitay/shopfloor-qc/issues/43))
+- [ ] Deterministic gateway/simulator integration tests ([#44](https://github.com/902amitay/shopfloor-qc/issues/44))
+- [ ] SignalR live stream ([#12](https://github.com/902amitay/shopfloor-qc/issues/12)) and live control charts in the dashboard ([#13](https://github.com/902amitay/shopfloor-qc/issues/13), [#27](https://github.com/902amitay/shopfloor-qc/issues/27))
+- [ ] X-bar/S and I-MR charts, Pp/Ppk, configurable Western Electric / Nelson rule sets ([#7](https://github.com/902amitay/shopfloor-qc/issues/7), [#8](https://github.com/902amitay/shopfloor-qc/issues/8), [#10](https://github.com/902amitay/shopfloor-qc/issues/10))
+- [ ] Alerts with acknowledge flow and pluggable notifiers ([#16](https://github.com/902amitay/shopfloor-qc/issues/16)-[#19](https://github.com/902amitay/shopfloor-qc/issues/19))
+
+Out of scope for the MVP: writing to devices, PLC programming, ERP/MES integration.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, test and review workflow,
+and see [CHANGELOG.md](CHANGELOG.md) for notable changes.
+
+## License
+
+ShopFloor QC is licensed under the [MIT License](LICENSE).
