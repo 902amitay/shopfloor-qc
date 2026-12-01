@@ -1,7 +1,6 @@
 /** Same-origin session client. The JWT is posted once at login and is never stored in web storage or in this client. */
 
 export const CSRF_HEADER = 'X-CSRF-Token'
-export const CSRF_COOKIE = 'sfqc.csrf'
 
 export type SessionInfo = {
   authenticated: boolean
@@ -18,7 +17,7 @@ export type AuthClientOptions = {
   csrf?: { current: string | null }
 }
 
-function defaultDevFallback(): boolean {
+function isViteDev(): boolean {
   try {
     return Boolean(import.meta.env && import.meta.env.DEV)
   } catch {
@@ -29,20 +28,20 @@ function defaultDevFallback(): boolean {
 export function createAuthClient(options: AuthClientOptions = {}) {
   const doFetch = options.fetch ?? fetch
   const csrf = options.csrf ?? { current: null }
-  const allowDevBearerFallback = options.allowDevBearerFallback ?? defaultDevFallback()
+  // Even an explicit true is ignored when the production bundle compiles `import.meta.env.DEV` to false.
+  const allowDevBearerFallback = isViteDev() && (options.allowDevBearerFallback ?? true)
   let devBearer: string | null = null
 
   function csrfToken(): string | null {
-    if (csrf.current) {
-      return csrf.current
-    }
-    return readCookie(CSRF_COOKIE)
+    return csrf.current
   }
 
   async function parseSession(response: Response): Promise<SessionInfo> {
     const body = (await response.json()) as Partial<SessionInfo>
     if (typeof body.csrfToken === 'string' && body.csrfToken.length > 0) {
       csrf.current = body.csrfToken
+    } else if (body.authenticated === false) {
+      csrf.current = null
     }
     return {
       authenticated: Boolean(body.authenticated),
@@ -52,11 +51,38 @@ export function createAuthClient(options: AuthClientOptions = {}) {
     }
   }
 
+  async function getSession(): Promise<SessionInfo> {
+    const response = await doFetch('/api/v1/session', { credentials: 'same-origin' })
+    if (!response.ok) {
+      throw new Error(`Session lookup failed (${response.status})`)
+    }
+    return parseSession(response)
+  }
+
+  /** After a reload the in-memory CSRF token is gone; recover it from GET /session (the Path=/api cookie is not visible to the page). */
+  async function ensureCsrf(): Promise<string | null> {
+    if (csrf.current) {
+      return csrf.current
+    }
+    try {
+      await getSession()
+    } catch {
+      // The upcoming request fails with 403 if a CSRF token was required.
+    }
+    return csrf.current
+  }
+
   async function login(token: string): Promise<SessionInfo> {
+    await ensureCsrf()
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    const existing = csrfToken()
+    if (existing) {
+      headers[CSRF_HEADER] = existing
+    }
     const response = await doFetch('/api/v1/session', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ token }),
     })
     if (!response.ok) {
@@ -68,6 +94,7 @@ export function createAuthClient(options: AuthClientOptions = {}) {
   }
 
   async function logout(): Promise<SessionInfo> {
+    await ensureCsrf()
     const headers: Record<string, string> = {}
     const token = csrfToken()
     if (token) {
@@ -86,17 +113,9 @@ export function createAuthClient(options: AuthClientOptions = {}) {
     return parseSession(response)
   }
 
-  async function getSession(): Promise<SessionInfo> {
-    const response = await doFetch('/api/v1/session', { credentials: 'same-origin' })
-    if (!response.ok) {
-      throw new Error(`Session lookup failed (${response.status})`)
-    }
-    return parseSession(response)
-  }
-
   /**
    * Development-only fallback: send a Bearer token from memory. Disabled when `allowDevBearerFallback` is false
-   * (the default outside Vite dev). The token is not written to localStorage or sessionStorage.
+   * or when the bundle is not a Vite dev build. The token is not written to localStorage or sessionStorage.
    */
   function useDevBearerToken(token: string): void {
     if (!allowDevBearerFallback) {
@@ -110,6 +129,7 @@ export function createAuthClient(options: AuthClientOptions = {}) {
     const method = (init.method ?? 'GET').toUpperCase()
     const safe = method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE'
     if (!safe) {
+      await ensureCsrf()
       const token = csrfToken()
       if (token && !headers.has(CSRF_HEADER)) {
         headers.set(CSRF_HEADER, token)
@@ -122,18 +142,4 @@ export function createAuthClient(options: AuthClientOptions = {}) {
   }
 
   return { login, logout, getSession, useDevBearerToken, apiFetch, csrfToken }
-}
-
-function readCookie(name: string): string | null {
-  if (typeof document === 'undefined' || typeof document.cookie !== 'string') {
-    return null
-  }
-  const prefix = `${name}=`
-  for (const part of document.cookie.split(';')) {
-    const trimmed = part.trim()
-    if (trimmed.startsWith(prefix)) {
-      return decodeURIComponent(trimmed.slice(prefix.length))
-    }
-  }
-  return null
 }

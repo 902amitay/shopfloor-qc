@@ -17,7 +17,13 @@ public static class ApiHost
         ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
         services.AddOptions<ApiOptions>().Bind(builder.Configuration.GetSection(ApiOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
-        services.AddOptions<SessionOptions>().Bind(builder.Configuration.GetSection(SessionOptions.SectionName));
+        services.AddOptions<SessionOptions>()
+            .Bind(builder.Configuration.GetSection(SessionOptions.SectionName))
+            .Validate(
+                o => o.LifetimeMinutes >= SessionOptions.MinLifetimeMinutes && o.LifetimeMinutes <= SessionOptions.MaxLifetimeMinutes,
+                $"{SessionOptions.SectionName}:{nameof(SessionOptions.LifetimeMinutes)} must be between {SessionOptions.MinLifetimeMinutes} and {SessionOptions.MaxLifetimeMinutes} (inclusive).")
+            .ValidateOnStart();
+        services.AddSingleton(sp => SessionSecurity.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddProblemDetails();
         services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => ApiAuthentication.AddBearerSecurityScheme(document)));
@@ -53,6 +59,14 @@ public static class ApiHost
     public static WebApplication UseShopFloorApi(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        var sessionOptions = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SessionOptions>>().Value;
+        SessionOptions.EnsureValid(sessionOptions, app.Environment, app.Logger);
+        if (SessionOptions.SessionLoginEnabled(sessionOptions) && !app.Services.GetRequiredService<SessionSecurity>().CanIssue)
+        {
+            throw new InvalidOperationException(
+                "Refusing to start: token-exchange login is enabled but no local symmetric SigningKey is configured, so a session token cannot be issued.");
+        }
+
         // Fail closed: requests are aborted until the actually bound addresses have been checked.
         var guard = app.Services.GetRequiredService<BoundAddressGuard>();
         app.Lifetime.ApplicationStarted.Register(guard.Verify);

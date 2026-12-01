@@ -31,7 +31,7 @@ public static class SessionEndpoints
 
         group.MapGet("/", GetSession)
             .WithName("GetSession")
-            .WithSummary("Whether a session or bearer credential is authenticated, without returning the token.")
+            .WithSummary("Whether a session or bearer credential is authenticated. Returns the CSRF token for a session cookie so the dashboard can recover it after a reload. Never returns the JWT.")
             .AllowAnonymous();
 
         return app;
@@ -43,6 +43,8 @@ public static class SessionEndpoints
         IOptionsMonitor<JwtBearerOptions> jwtOptions,
         IOptions<SessionOptions> sessionOptions,
         IHostEnvironment environment,
+        SessionSecurity security,
+        TimeProvider clock,
         CancellationToken ct)
     {
         var options = sessionOptions.Value;
@@ -79,11 +81,16 @@ public static class SessionEndpoints
             return TypedResults.Problem("The access token is invalid.", statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized");
         }
 
-        var expiresAt = ExpiresAt(result.SecurityToken);
-        var csrf = SessionCookies.NewCsrfToken();
-        http.Response.Cookies.Append(SessionOptions.SessionCookieName, token, SessionCookies.SessionCookie(options, environment, expiresAt));
-        http.Response.Cookies.Append(SessionOptions.CsrfCookieName, csrf, SessionCookies.CsrfCookie(options, environment, expiresAt));
-        return TypedResults.Ok(new SessionDto(true, Role(result.ClaimsIdentity), expiresAt, csrf));
+        var issued = security.Issue(result, options, clock);
+        http.Response.Cookies.Append(
+            SessionOptions.SessionCookieName,
+            issued.Token,
+            SessionCookies.SessionCookie(options, environment, issued.ExpiresAt, clock));
+        http.Response.Cookies.Append(
+            SessionOptions.CsrfCookieName,
+            issued.CsrfToken,
+            SessionCookies.CsrfCookie(options, environment, issued.ExpiresAt, clock));
+        return TypedResults.Ok(new SessionDto(true, Role(result.ClaimsIdentity), issued.ExpiresAt, issued.CsrfToken));
     }
 
     internal static Ok<SessionDto> Logout(HttpContext http, IOptions<SessionOptions> sessionOptions, IHostEnvironment environment)
@@ -94,7 +101,7 @@ public static class SessionEndpoints
         return TypedResults.Ok(new SessionDto(false, null, null, null));
     }
 
-    internal static SessionDto GetSession(HttpContext http)
+    internal static SessionDto GetSession(HttpContext http, SessionSecurity security)
     {
         var user = http.User;
         if (user.Identity?.IsAuthenticated != true)
@@ -109,13 +116,19 @@ public static class SessionEndpoints
             exp = DateTimeOffset.FromUnixTimeSeconds(seconds);
         }
 
-        return new SessionDto(true, Role(user.Identities.FirstOrDefault()), exp, null);
-    }
+        // Recover the bound CSRF token after a reload. The CSRF cookie is Path=/api, so a page at / cannot
+        // read it from document.cookie; this same-origin GET can, and can also recompute it from the session JWT.
+        string? csrf = null;
+        if (SessionCsrf.UsesSessionCookie(http.Request)
+            && http.Request.Cookies.TryGetValue(SessionOptions.SessionCookieName, out var sessionJwt)
+            && !string.IsNullOrEmpty(sessionJwt))
+        {
+            var bound = security.TokenFor(sessionJwt);
+            csrf = string.IsNullOrEmpty(bound) ? null : bound;
+        }
 
-    private static DateTimeOffset ExpiresAt(SecurityToken token) =>
-        token.ValidTo == DateTime.MinValue
-            ? DateTimeOffset.UtcNow.AddMinutes(10)
-            : new DateTimeOffset(DateTime.SpecifyKind(token.ValidTo, DateTimeKind.Utc));
+        return new SessionDto(true, Role(user.Identities.FirstOrDefault()), exp, csrf);
+    }
 
     private static string? Role(System.Security.Claims.ClaimsIdentity? identity)
     {

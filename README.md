@@ -278,7 +278,7 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | `Api:RateLimitPermits` / `Api:RateLimitWindowSeconds` | `120` / `60` | Sliding-window rate limit per client (token issuer + subject, else remote IP) |
 | `Api:RequestTimeoutSeconds` | `10` | Per-request deadline for `/api/v1`; cancels the database query and returns 504 |
 | `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences` and optional `ValidAlgorithms` (default HS256 with keys, RS256 with an authority); environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
-| `Authentication:Session:*` | login off; Secure cookies outside Development; `SameSite=Strict` | Dashboard same-origin session: token-exchange login (`AllowSessionLogin`), cookie Secure flag, allowed Origins. See [docs/API.md](docs/API.md) |
+| `Authentication:Session:*` | login off; 15-minute session lifetime; Secure cookies outside Development; `SameSite=Strict` | Dashboard same-origin session: token-exchange login (`AllowSessionLogin`), `LifetimeMinutes` (1–15), cookie Secure flag (`CookieSecure=false` only in Development or the compose `Demo` environment with `AllowInsecureCookies`). See [docs/API.md](docs/API.md) |
 
 **Docker Compose** (`.env`, from `.env.example`): `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (required),
 `API_JWT_ISSUER`, `API_JWT_AUDIENCE`, `API_JWT_SIGNING_KEY` (required), `API_PORT` (default `5080`),
@@ -295,9 +295,9 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | GET | `/api/v1/violations` | Stored rule violations, newest first |
 | GET | `/api/v1/alerts` | Alerts from rule violations, newest first (`state`, `device`, `from`, `to`, `limit`) |
 | POST | `/api/v1/alerts/{id}/acknowledge` | Acknowledge an alert (`QualityEngineer` or `Admin`; optional `note`) |
-| POST | `/api/v1/session` | Exchange a JWT for an HttpOnly session cookie (disabled in Production unless configured) |
-| POST | `/api/v1/session/logout` | Clear the session cookie |
-| GET | `/api/v1/session` | Session status (no token in the response) |
+| POST | `/api/v1/session` | Exchange a JWT for a short-lived (≤15 min) HttpOnly session cookie (disabled unless configured) |
+| POST | `/api/v1/session/logout` | Clear the session cookie (does not revoke the token) |
+| GET | `/api/v1/session` | Session status and, with a session cookie, the CSRF token (the JWT is never in the response) |
 | GET | `/health`, `/health/live` | Readiness and liveness (anonymous, status only) |
 
 Every `/api/v1` QC read endpoint requires a JWT with a read role (`Viewer`, `QualityEngineer` or `Admin`), as a Bearer
@@ -311,9 +311,12 @@ Full reference with parameters and error responses: [docs/API.md](docs/API.md).
 ## Security
 
 - **Authentication.** JWT credentials (Bearer header or HttpOnly `SameSite=Strict` session cookie) with Viewer /
-  QualityEngineer / Admin role policies; CSRF on cookie-authenticated mutations; the API fails closed (refuses to
-  start outside Development) without token-validation settings, and no signing key is committed. Token-exchange
-  login is off in Production unless explicitly configured. OIDC is still open in #20.
+  QualityEngineer / Admin role policies; CSRF on cookie-authenticated mutations, bound to the session token; the
+  API fails closed (refuses to start outside Development) without token-validation settings, and no signing key is
+  committed. Session tokens last at most 15 minutes. Logout clears the cookies but does not revoke issued tokens;
+  they stay valid until expiry. Token-exchange login is off unless explicitly configured. Non-Secure session
+  cookies are allowed only in Development or the local compose `Demo` stack (`AllowInsecureCookies`); Production
+  and Staging refuse to start with `CookieSecure=false`. OIDC is still open in #20; token revocation is #64.
 - **Rate limiting and timeouts.** Per-client sliding-window limits (429 with `Retry-After`) and per-request timeouts
   that cancel the database query (504); health endpoints are exempt.
 - **Loopback by default.** The API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if

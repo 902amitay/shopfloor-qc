@@ -53,8 +53,10 @@ token with that key for local testing; it passes the key to `openssl` on its com
 single-user machine. A real deployment should use an identity provider (`Authentication__Schemes__Bearer__Authority`)
 instead of a shared key. The CI smoke test checks 401 without a token, 403 without a read role and 200 for `Viewer`, then logs in through
 the dashboard `/api/` proxy, lists alerts and posts an acknowledgement with the CSRF token. The compose file
-sets `Authentication__Session__AllowSessionLogin=true` and `CookieSecure=false` (HTTP demo, no TLS); both are
-fail-closed defaults in Production when unset. The API and gateway connect as the database owner in this dev
+sets `ASPNETCORE_ENVIRONMENT=Demo`, `Authentication__Session__AllowSessionLogin=true`, `CookieSecure=false` and
+`AllowInsecureCookies=true` (HTTP demo, no TLS). Demo is not Development, so JWT configuration is still required
+and OpenAPI stays closed. `CookieSecure=false` is refused at startup in Production and Staging, even with the
+opt-in flag; the API logs a warning when cookies are not Secure. Session tokens last at most 15 minutes. The API and gateway connect as the database owner in this dev
 stack; a least-privilege role is tracked in #43.
 
 ## Hardening

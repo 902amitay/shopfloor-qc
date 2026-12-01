@@ -4,7 +4,7 @@ using System.Text;
 namespace ShopFloorQc.Api;
 
 /// <summary>
-/// CSRF checks for cookie-authenticated, state-changing requests: double-submit token plus Origin / Sec-Fetch-Site.
+/// CSRF checks for cookie-authenticated, state-changing requests: a CSRF token bound to the session JWT, plus Origin / Sec-Fetch-Site.
 /// Requests that present a Bearer authorization header are exempt (the header is not sent automatically by the browser).
 /// </summary>
 public static class SessionCsrf
@@ -35,19 +35,30 @@ public static class SessionCsrf
 
     /// <summary>
     /// Whether a cookie-authenticated mutation may proceed: the CSRF header matches the CSRF cookie (fixed-time
-    /// compare) and the request is same-origin or its Origin is in <see cref="SessionOptions.AllowedOrigins"/>.
+    /// compare), that value is bound to the session JWT, and the request is same-origin or its Origin is in
+    /// <see cref="SessionOptions.AllowedOrigins"/>.
     /// </summary>
-    public static bool RequestPasses(HttpRequest request, SessionOptions options)
+    public static bool RequestPasses(HttpRequest request, SessionOptions options, SessionSecurity security)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
-        return CsrfTokensMatch(request) && OriginIsAllowed(request, options);
+        ArgumentNullException.ThrowIfNull(security);
+        return CsrfTokensMatch(request, security) && OriginIsAllowed(request, options);
     }
 
-    /// <summary>Double-submit: <c>X-CSRF-Token</c> equals the <c>sfqc.csrf</c> cookie.</summary>
-    public static bool CsrfTokensMatch(HttpRequest request)
+    /// <summary>
+    /// Double-submit plus binding: <c>X-CSRF-Token</c> equals the <c>sfqc.csrf</c> cookie, and that value is the
+    /// HMAC of the session JWT. A matching pair that is not bound to this session is rejected.
+    /// </summary>
+    public static bool CsrfTokensMatch(HttpRequest request, SessionSecurity security)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(security);
+        if (!request.Cookies.TryGetValue(SessionOptions.SessionCookieName, out var session) || string.IsNullOrEmpty(session))
+        {
+            return false;
+        }
+
         if (!request.Cookies.TryGetValue(SessionOptions.CsrfCookieName, out var cookie) || string.IsNullOrEmpty(cookie))
         {
             return false;
@@ -61,7 +72,12 @@ public static class SessionCsrf
 
         var cookieBytes = Encoding.UTF8.GetBytes(cookie);
         var headerBytes = Encoding.UTF8.GetBytes(header);
-        return cookieBytes.Length == headerBytes.Length && CryptographicOperations.FixedTimeEquals(cookieBytes, headerBytes);
+        if (cookieBytes.Length != headerBytes.Length || !CryptographicOperations.FixedTimeEquals(cookieBytes, headerBytes))
+        {
+            return false;
+        }
+
+        return security.Matches(session, cookie);
     }
 
     /// <summary>
@@ -132,7 +148,8 @@ public static class SessionCsrf
             if (!IsSafeMethod(context.Request.Method) && UsesSessionCookie(context.Request))
             {
                 var options = context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<SessionOptions>>().Value;
-                if (!RequestPasses(context.Request, options))
+                var security = context.RequestServices.GetRequiredService<SessionSecurity>();
+                if (!RequestPasses(context.Request, options, security))
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     var problems = context.RequestServices.GetRequiredService<IProblemDetailsService>();

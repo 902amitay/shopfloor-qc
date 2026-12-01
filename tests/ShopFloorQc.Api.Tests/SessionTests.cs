@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -18,11 +19,34 @@ public class SessionTests
     {
         ["Authentication:Session:AllowSessionLogin"] = "true",
         ["Authentication:Session:CookieSecure"] = "false",
+        ["Authentication:Session:AllowInsecureCookies"] = "true",
         ["Authentication:Session:AllowedOrigins:0"] = AllowedOrigin,
     };
 
     private static ApiFactory Factory(IQcStore? store = null, string environment = "Production", IReadOnlyDictionary<string, string>? settings = null) =>
         new(store ?? new InMemoryQcStore(), environment, settings, clientRole: null);
+
+    private static ApiFactory LoginFactory(IQcStore? store = null, IReadOnlyDictionary<string, string>? extra = null)
+    {
+        var settings = new Dictionary<string, string>(LoginEnabled);
+        if (extra is not null)
+        {
+            foreach (var (key, value) in extra)
+            {
+                settings[key] = value;
+            }
+        }
+
+        return Factory(store, environment: SessionOptions.DemoEnvironmentName, settings: settings);
+    }
+
+    private static string SessionCookieValue(string setCookie)
+    {
+        var pair = setCookie.Split(';', 2)[0];
+        var prefix = SessionOptions.SessionCookieName + "=";
+        Assert.StartsWith(prefix, pair, StringComparison.OrdinalIgnoreCase);
+        return pair[prefix.Length..];
+    }
 
     private static HttpClient Client(ApiFactory factory) =>
         factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = true, AllowAutoRedirect = false });
@@ -104,8 +128,13 @@ public class SessionTests
         Assert.False(SessionOptions.SessionLoginEnabled(new SessionOptions()));
         Assert.Equal(SameSiteMode.Strict, new SessionOptions().CookieSameSite);
         Assert.Null(new SessionOptions().CookieSecure);
+        Assert.False(new SessionOptions().AllowInsecureCookies);
+        Assert.Equal(SessionOptions.MaxLifetimeMinutes, new SessionOptions().LifetimeMinutes);
+        Assert.Equal(15, SessionOptions.MaxLifetimeMinutes);
         Assert.True(SessionOptions.EffectiveCookieSecure(new SessionOptions(), new HostEnvironment("Production")));
         Assert.False(SessionOptions.EffectiveCookieSecure(new SessionOptions(), new HostEnvironment("Development")));
+        Assert.True(SessionOptions.IsDemo(new HostEnvironment("Demo")));
+        Assert.False(SessionOptions.IsDemo(new HostEnvironment("Production")));
     }
 
     [Fact]
@@ -122,7 +151,7 @@ public class SessionTests
     public async Task Login_SetsHttpOnlySessionCookie_AndCookieAuthWorks()
     {
         var store = await StoreWithAlert();
-        await using var factory = Factory(store, settings: LoginEnabled);
+        await using var factory = LoginFactory(store);
         using var client = Client(factory);
         var token = TestJwt.Create([Roles.QualityEngineer], expires: DateTime.UtcNow.AddMinutes(15));
 
@@ -136,7 +165,12 @@ public class SessionTests
         Assert.True(HasFlag(csrfCookie, "samesite=strict"));
         Assert.Contains("path=/api", sessionCookie, StringComparison.OrdinalIgnoreCase);
         Assert.False(HasFlag(sessionCookie, "secure")); // CookieSecure=false for the functional client
-        Assert.DoesNotContain(token, await login.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.False(HasFlag(sessionCookie, "domain=")); // host-only: no Domain attribute
+        Assert.DoesNotContain("; domain=", sessionCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(token, SessionCookieValue(sessionCookie));
+        var body = await login.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(token, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(SessionCookieValue(sessionCookie), body, StringComparison.Ordinal);
         var csrf = await CsrfFromBody(login);
 
         using var list = await client.GetAsync("/api/v1/alerts");
@@ -187,7 +221,7 @@ public class SessionTests
     public async Task CookieAcknowledge_WithoutOrWithBadCsrf_Returns403()
     {
         var store = await StoreWithAlert();
-        await using var factory = Factory(store, settings: LoginEnabled);
+        await using var factory = LoginFactory(store);
         using var client = Client(factory);
         using var login = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.QualityEngineer])));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -208,7 +242,7 @@ public class SessionTests
     public async Task CookieAcknowledge_CrossSiteOrigin_IsRejected()
     {
         var store = await StoreWithAlert();
-        await using var factory = Factory(store, settings: LoginEnabled);
+        await using var factory = LoginFactory(store);
         using var client = Client(factory);
         using var login = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.QualityEngineer])));
         var csrf = await CsrfFromBody(login);
@@ -225,7 +259,7 @@ public class SessionTests
     public async Task Bearer_StillWorks_WithoutCsrf()
     {
         var store = await StoreWithAlert();
-        await using var factory = Factory(store, settings: LoginEnabled);
+        await using var factory = LoginFactory(store);
         using var client = Client(factory);
         var token = TestJwt.Create([Roles.QualityEngineer]);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/alerts/1/acknowledge") { Content = JsonContent.Create(new { }) };
@@ -238,7 +272,7 @@ public class SessionTests
     public async Task DummyBearerHeader_DoesNotFallBackToCookie_WithoutCsrf()
     {
         var store = await StoreWithAlert();
-        await using var factory = Factory(store, settings: LoginEnabled);
+        await using var factory = LoginFactory(store);
         using var client = Client(factory);
         using var login = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.QualityEngineer])));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -254,7 +288,7 @@ public class SessionTests
     [Fact]
     public async Task Logout_ClearsCookies_AndSessionIsGone()
     {
-        await using var factory = Factory(settings: LoginEnabled);
+        await using var factory = LoginFactory();
         using var client = Client(factory);
         using var login = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.Viewer])));
         var csrf = await CsrfFromBody(login);
@@ -277,7 +311,7 @@ public class SessionTests
     [Fact]
     public async Task Login_ExpiredToken_IsRejected_AndCookieMaxAgeMatchesExpiry()
     {
-        await using var factory = Factory(settings: LoginEnabled);
+        await using var factory = LoginFactory();
         using var client = Client(factory);
 
         using var expired = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.Viewer], expires: DateTime.UtcNow.AddMinutes(-5))));
@@ -290,13 +324,14 @@ public class SessionTests
         var cookie = CookieLine(login, SessionOptions.SessionCookieName);
         var maxAge = cookie.Split(';').Select(p => p.Trim()).First(p => p.StartsWith("max-age=", StringComparison.OrdinalIgnoreCase));
         var seconds = int.Parse(maxAge["max-age=".Length..], System.Globalization.CultureInfo.InvariantCulture);
-        Assert.InRange(seconds, 19 * 60 - 30, 20 * 60 + 30);
+        // The presented JWT expires in 20 minutes; the session token is capped at the default 15.
+        Assert.InRange(seconds, 14 * 60 - 30, 15 * 60 + 30);
     }
 
     [Fact]
     public async Task GetSession_ReportsAuthentication_WithoutTheToken()
     {
-        await using var factory = Factory(settings: LoginEnabled);
+        await using var factory = LoginFactory();
         using var client = Client(factory);
         using var anonymous = await client.GetAsync("/api/v1/session");
         Assert.Equal(HttpStatusCode.OK, anonymous.StatusCode);
@@ -308,22 +343,186 @@ public class SessionTests
         var token = TestJwt.Create([Roles.Viewer]);
         using var login = await client.SendAsync(LoginMessage(token));
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var loginCsrf = await CsrfFromBody(login);
         using var session = await client.GetAsync("/api/v1/session");
         var json = await session.Content.ReadAsStringAsync();
         Assert.DoesNotContain(token, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName)), json, StringComparison.Ordinal);
         using var body = JsonDocument.Parse(json);
         Assert.True(body.RootElement.GetProperty("authenticated").GetBoolean());
         Assert.Equal(Roles.Viewer, body.RootElement.GetProperty("role").GetString());
+        Assert.Equal(loginCsrf, body.RootElement.GetProperty("csrfToken").GetString());
+    }
+
+    [Fact]
+    public async Task GetSession_ReturnsCsrf_AndAcknowledgeWorksAfterReload()
+    {
+        var store = await StoreWithAlert();
+        await using var factory = LoginFactory(store);
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.QualityEngineer])));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var id = Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Id;
+
+        // Reload: the CSRF token from the login body is discarded; only the Path=/api cookies remain.
+        using var session = await client.GetAsync("/api/v1/session");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        var csrf = await CsrfFromBody(session);
+        Assert.False(string.IsNullOrEmpty(csrf));
+
+        using var ack = await client.SendAsync(AckMessage(id, csrf));
+        Assert.Equal(HttpStatusCode.OK, ack.StatusCode);
+        Assert.Equal(AlertStates.Acknowledged, Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).State);
+    }
+
+    [Fact]
+    public async Task CookieAcknowledge_UnboundCsrfPair_Returns403()
+    {
+        var store = await StoreWithAlert();
+        await using var factory = LoginFactory(store);
+        using var loginClient = Client(factory);
+        using var login = await loginClient.SendAsync(LoginMessage(TestJwt.Create([Roles.QualityEngineer])));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var sessionValue = SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName));
+        var id = Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Id;
+
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
+        const string planted = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        using var request = AckMessage(id, planted);
+        request.Headers.TryAddWithoutValidation("Cookie", $"{SessionOptions.SessionCookieName}={sessionValue}; {SessionOptions.CsrfCookieName}={planted}");
+        using var response = await client.SendAsync(request);
+        await AssertProblem(response, HttpStatusCode.Forbidden);
+        Assert.Equal(AlertStates.Open, Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).State);
+    }
+
+    [Fact]
+    public async Task Login_HonorsConfiguredLifetimeMinutes()
+    {
+        await using var factory = LoginFactory(extra: new Dictionary<string, string> { ["Authentication:Session:LifetimeMinutes"] = "5" });
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.Viewer], expires: DateTime.UtcNow.AddMinutes(20))));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var cookie = CookieLine(login, SessionOptions.SessionCookieName);
+        var maxAge = cookie.Split(';').Select(p => p.Trim()).First(p => p.StartsWith("max-age=", StringComparison.OrdinalIgnoreCase));
+        var seconds = int.Parse(maxAge["max-age=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(seconds, 4 * 60 - 30, 5 * 60 + 30);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(16)]
+    [InlineData(60)]
+    public void LifetimeMinutes_OutsideRange_IsRejected(int minutes)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            SessionOptions.EnsureValid(new SessionOptions { LifetimeMinutes = minutes }, new HostEnvironment("Development"), new CollectingLogger()));
+        Assert.Contains("LifetimeMinutes", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("between", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public void NonDevelopment_CookieSecureFalse_IsRejectedEvenWithOptIn(string environment)
+    {
+        var options = new SessionOptions { CookieSecure = false, AllowInsecureCookies = true };
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            SessionOptions.EnsureValid(options, new HostEnvironment(environment), new CollectingLogger()));
+        Assert.Contains("must be Secure", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Demo_CookieSecureFalse_WithoutOptIn_IsRejected()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            SessionOptions.EnsureValid(new SessionOptions { CookieSecure = false }, new HostEnvironment("Demo"), new CollectingLogger()));
+        Assert.Contains("must be Secure", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Demo_CookieSecureFalse_WithOptIn_LogsWarning()
+    {
+        var logger = new CollectingLogger();
+        SessionOptions.EnsureValid(
+            new SessionOptions { CookieSecure = false, AllowInsecureCookies = true },
+            new HostEnvironment("Demo"),
+            logger);
+        Assert.Contains(logger.Messages, m => m.Contains("not Secure", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Development_InsecureCookies_LogWarning()
+    {
+        var logger = new CollectingLogger();
+        SessionOptions.EnsureValid(new SessionOptions(), new HostEnvironment("Development"), logger);
+        Assert.Contains(logger.Messages, m => m.Contains("not Secure", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Production_DefaultSecureCookies_DoNotWarn()
+    {
+        var logger = new CollectingLogger();
+        SessionOptions.EnsureValid(new SessionOptions(), new HostEnvironment("Production"), logger);
+        Assert.Empty(logger.Messages);
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public void Host_NonDevelopment_CookieSecureFalse_RefusesToStart(string environment)
+    {
+        using var factory = Factory(
+            environment: environment,
+            settings: new Dictionary<string, string>
+            {
+                ["Authentication:Session:AllowSessionLogin"] = "true",
+                ["Authentication:Session:CookieSecure"] = "false",
+                ["Authentication:Session:AllowInsecureCookies"] = "true",
+                ["Authentication:Session:AllowedOrigins:0"] = AllowedOrigin,
+            });
+        var ex = Record.Exception(() =>
+        {
+            using var client = Client(factory);
+        });
+        Assert.NotNull(ex);
+        Assert.Contains("must be Secure", ex.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Host_LifetimeMinutesOutOfRange_RefusesToStart()
+    {
+        using var factory = LoginFactory(extra: new Dictionary<string, string> { ["Authentication:Session:LifetimeMinutes"] = "16" });
+        var ex = Record.Exception(() =>
+        {
+            using var client = Client(factory);
+        });
+        Assert.NotNull(ex);
+        Assert.Contains("LifetimeMinutes", ex.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Login_CrossSiteOrigin_IsRejected()
     {
-        await using var factory = Factory(settings: LoginEnabled);
+        await using var factory = LoginFactory();
         using var client = Client(factory);
         using var response = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.Viewer]), origin: "https://evil.example"));
         await AssertProblem(response, HttpStatusCode.Forbidden);
         Assert.DoesNotContain(SetCookies(response), c => c.StartsWith(SessionOptions.SessionCookieName + "=", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private sealed class CollectingLogger : ILogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Messages.Add(formatter(state, exception));
+        }
     }
 
     private sealed class HostEnvironment(string name) : Microsoft.Extensions.Hosting.IHostEnvironment

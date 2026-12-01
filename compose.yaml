@@ -60,21 +60,26 @@ services:
       dockerfile: src/ShopFloorQc.Api/Dockerfile
     image: shopfloor-qc/api:local
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
+      # Demo is not Development (JWT settings are still required, OpenAPI stays closed) and not Production
+      # or Staging (those refuse non-Secure cookies). Used only for this local HTTP stack.
+      ASPNETCORE_ENVIRONMENT: Demo
       # appsettings.json binds 127.0.0.1:5080; inside the container listen on all interfaces, port 8080.
       Urls: "http://+:8080"
       # Inside the container the API must listen on all interfaces; the host only publishes it on 127.0.0.1.
       Api__AllowRemoteAccess: "true"
       AllowedHosts: "localhost;127.0.0.1;[::1];api"
-      # JWT bearer validation (#20): Production refuses to start unless all four are set (see .env.example).
+      # JWT bearer validation (#20): Demo (like Production) refuses to start unless all four are set (see .env.example).
       Authentication__Schemes__Bearer__ValidIssuer: ${API_JWT_ISSUER:?set API_JWT_ISSUER in .env}
       Authentication__Schemes__Bearer__ValidAudiences__0: ${API_JWT_AUDIENCE:?set API_JWT_AUDIENCE in .env}
       Authentication__Schemes__Bearer__SigningKeys__0__Issuer: ${API_JWT_ISSUER:?set API_JWT_ISSUER in .env}
       Authentication__Schemes__Bearer__SigningKeys__0__Value: ${API_JWT_SIGNING_KEY:?set API_JWT_SIGNING_KEY in .env}
-      # Demo-only token-exchange login (no OIDC yet). Disabled by default in Production; set explicitly here.
-      # CookieSecure is false because this stack has no TLS. AllowedOrigins must match the published dashboard URL.
+      # Demo-only token-exchange login (no OIDC yet). Disabled by default; set explicitly here.
+      # CookieSecure=false is allowed only in Development, or in this Demo environment with AllowInsecureCookies=true,
+      # because the stack has no TLS. The API logs a warning and refuses to start if either flag is copied into
+      # Production or Staging. AllowedOrigins must match the published dashboard URL. Session lifetime defaults to 15 minutes.
       Authentication__Session__AllowSessionLogin: "true"
       Authentication__Session__CookieSecure: "false"
+      Authentication__Session__AllowInsecureCookies: "true"
       Authentication__Session__AllowedOrigins__0: "http://127.0.0.1:${DASHBOARD_PORT:-5173}"
       Authentication__Session__AllowedOrigins__1: "http://localhost:${DASHBOARD_PORT:-5173}"
       Storage__Provider: Postgres
