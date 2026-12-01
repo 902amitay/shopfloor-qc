@@ -86,6 +86,28 @@ public static class ApiAuthentication
             o.TokenValidationParameters.ValidateAudience = true;
             o.TokenValidationParameters.ValidateLifetime = true;
             o.TokenValidationParameters.ValidateIssuerSigningKey = true;
+            o.Events ??= new JwtBearerEvents();
+            var previous = o.Events.OnMessageReceived;
+            o.Events.OnMessageReceived = async context =>
+            {
+                if (previous is not null)
+                {
+                    await previous(context).ConfigureAwait(false);
+                }
+
+                // Prefer a Bearer header: the handler reads it when Token is left unset. Do not fall back to the
+                // session cookie on the same request (a dummy header must not skip CSRF by then using the cookie).
+                if (!string.IsNullOrEmpty(context.Token) || SessionCsrf.HasBearerCredential(context.Request))
+                {
+                    return;
+                }
+
+                if (context.Request.Cookies.TryGetValue(SessionOptions.SessionCookieName, out var cookie)
+                    && !string.IsNullOrEmpty(cookie))
+                {
+                    context.Token = cookie;
+                }
+            };
         });
 
         services.AddAuthorizationBuilder()

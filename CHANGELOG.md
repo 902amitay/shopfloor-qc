@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Dashboard same-origin session (#20): nginx (compose) and the Vite dev server proxy `/api/` to the API; a
+  Development (or explicitly configured) `POST /api/v1/session` exchanges a JWT for an HttpOnly `SameSite=Strict`
+  session cookie whose lifetime matches the token `exp`, plus a double-submit CSRF cookie. Logout clears both.
+  The API accepts the Bearer header or the session cookie through the same JWT validation, policies and rate-limit
+  partition (issuer + subject). Cookie-authenticated mutations require `X-CSRF-Token` and an allowed Origin or
+  `Sec-Fetch-Site: same-origin`; Bearer-header requests are exempt. Token-exchange login is off in Production
+  unless `Authentication:Session:AllowSessionLogin` is set. The dashboard CSP is unchanged; the auth client never
+  stores tokens in web storage. OIDC sign-in remains a follow-up.
+
 ### Fixed
 - Flaky gateway/simulator integration tests, mostly on the Windows runner (#44). The simulator stopped its
   FluentModbus server with a synchronous wait on a thread-pool thread (sync-over-async), which on a 2-vCPU runner

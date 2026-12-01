@@ -5,8 +5,8 @@ writes measurements, frozen limits, violations (and their alerts) and device sta
 the API reads the PostgreSQL database the gateway writes ([STORAGE.md](STORAGE.md)). The default is an in-process
 `InMemoryQcStore`, which only has data in tests.
 
-Base path `/api/v1`. Every `/api/v1` endpoint requires a JWT bearer token with a read role (see
-[Authentication](#authentication)). JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 9457 problem details
+Base path `/api/v1`. Every `/api/v1` QC endpoint requires a JWT with a read role, as an `Authorization: Bearer`
+header or an HttpOnly session cookie (see [Authentication](#authentication)). JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 9457 problem details
 (`application/problem+json`); validation errors carry an `errors` object keyed by parameter.
 
 | Method | Path | Query | Returns |
@@ -18,6 +18,9 @@ Base path `/api/v1`. Every `/api/v1` endpoint requires a JWT bearer token with a
 | GET | `/api/v1/violations` | `device`, `characteristic` (requires `device`), `from`, `to`, `limit` (1-1000, default 100) | Stored rule violations, newest first |
 | GET | `/api/v1/alerts` | `state` (`Open` or `Acknowledged`), `device`, `from`, `to`, `limit` (1-1000, default 100) | Alerts raised from rule violations, newest first. `severity` is High for Western Electric rule 1 and Medium for rules 2-4 (a product choice, configurable later with #10) |
 | POST | `/api/v1/alerts/{id}/acknowledge` | JSON body `{ "note": "..." }` (`note` optional, max 500 characters; tab, CR and LF are allowed; other control characters and bidirectional overrides are rejected) | Acknowledge an alert (`QualityEngineer` or `Admin`). Idempotent: a second acknowledgement returns 200 with the original acknowledger, time and note. `acknowledgedBy` is the token's issuer and subject (`issuer|subject`), never a field on the body; 400 if that value is longer than 512 characters. `acknowledgedAt` is stored at microsecond precision. 400 if the note is too long or contains a disallowed character, 404 if the id is unknown, 409 on a concurrent update |
+| POST | `/api/v1/session` | JSON body `{ "token": "<jwt>" }` | Exchange a JWT for an HttpOnly session cookie and a CSRF token. Enabled in Development (`appsettings.Development.json`) and when `Authentication:Session:AllowSessionLogin` is true; otherwise 404. 401 if the token is invalid, 403 if the Origin is not allowed. The response body never includes the JWT. Anonymous; rate limited. |
+| POST | `/api/v1/session/logout` | - | Clears the session and CSRF cookies. When a session cookie is present, the CSRF header and Origin check are required. Anonymous. |
+| GET | `/api/v1/session` | - | `{ "authenticated", "role", "expiresAt" }` from the cookie or bearer credential. Never returns the JWT. Anonymous. |
 | GET | `/health` | - | Readiness (store ping): `Healthy` 200 / `Unhealthy` 503, status text only; anonymous |
 | GET | `/health/live` | - | Liveness: 200 while the process runs; anonymous |
 | GET | `/openapi/v1.json` | - | OpenAPI 3 document with a `Bearer` (JWT) security scheme; only in Development (anonymous) or with `Api:ExposeOpenApi=true` (token required) |
@@ -30,8 +33,39 @@ gateway has not frozen a baseline yet, not a Phase II test.
 
 ## Authentication
 
-JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Microsoft.AspNetCore.Authentication.JwtBearer`
-10.0.15, MIT). OIDC sign-in and a dashboard login are not part of this change.
+JWT credentials (#20), validated by ASP.NET Core's `JwtBearer` handler (`Microsoft.AspNetCore.Authentication.JwtBearer`
+10.0.15, MIT). The same validation, role policies and rate-limit partition (issuer + subject) apply whether the JWT
+arrives as an `Authorization: Bearer` header or in the HttpOnly `sfqc.session` cookie. OIDC sign-in remains a follow-up
+to #20; this slice adds a same-origin dashboard session, not an identity provider.
+
+### Session cookie (dashboard)
+
+The dashboard (compose nginx, and the Vite dev server) reverse-proxies `/api/` to the API so the browser stays
+same-origin. The dashboard Content-Security-Policy is unchanged. JavaScript never reads the raw JWT and must not
+put tokens in `localStorage` or `sessionStorage`.
+
+- `POST /api/v1/session` with `{ "token": "<jwt>" }` validates the JWT and sets `sfqc.session` (HttpOnly, host-only,
+  `Path=/api`, `SameSite=Strict`, `Secure` outside Development unless `Authentication:Session:CookieSecure` is set,
+  lifetime matches the token `exp`) and `sfqc.csrf` (not HttpOnly, same scope and lifetime). The body returns
+  `csrfToken` and expiry. Token-exchange login is **off by default**. It is on in Development and in the compose
+  demo (`Authentication__Session__AllowSessionLogin=true`). In Production it stays disabled unless that flag is set
+  explicitly. Compose HTTP sets `CookieSecure=false`. A production deployment should use OIDC instead of this
+  exchange and should keep `Secure` cookies on TLS.
+- Cookie-authenticated state-changing requests (anything other than GET/HEAD/OPTIONS/TRACE) must send
+  `X-CSRF-Token` matching `sfqc.csrf` (fixed-time compare) and must be same-origin (`Sec-Fetch-Site: same-origin`)
+  or carry an `Origin` listed in `Authentication:Session:AllowedOrigins`. A missing or `cross-site` Origin fails
+  closed. Bearer-header requests are exempt from CSRF: the browser does not attach `Authorization` automatically,
+  so a cross-site form cannot forge that credential. A dummy Bearer header is not allowed to fall back to the
+  cookie on the same request.
+- `POST /api/v1/session/logout` clears both cookies. Login overwrites any previous session (no session id is
+  accepted from the client, which avoids a typical session-fixation bind).
+- The API does not trust `X-Forwarded-For`, `X-Real-IP` or `Forwarded`. The dashboard proxy does not set them.
+  The proxy sends `Host: api`, which is already in `AllowedHosts`. Rate limits for anonymous traffic behind the
+  proxy still see the proxy address; authenticated traffic is partitioned by issuer + subject.
+
+`tools/dev-token.sh` remains a CLI helper for minting a JWT to post once at login or to use as a Bearer header
+from non-browser clients. A Development-only in-memory Bearer fallback exists in the dashboard auth client and is
+disabled outside Vite dev (tested).
 
 | Policy | Roles accepted (`role` claim) | Used by |
 |---|---|---|
@@ -41,6 +75,8 @@ JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Micro
 
 - A fallback policy requires an authenticated user on every endpoint that does not opt out, so a new endpoint is
   protected by default. Only `/health` and `/health/live` (and `/openapi/v1.json` in Development) are anonymous.
+  `/api/v1/session` login, logout and status are anonymous (login is still fail-closed when disabled; QC data
+  endpoints are not).
 - `/health` stays anonymous because container health checks and load balancers have no token. It returns the status
   text only (`Healthy` / `Unhealthy`), no check names, device names or exception text.
 - 401 (no, expired, not-yet-valid, wrong issuer/audience, bad signature or unsigned token) and 403 (valid token without a
@@ -107,6 +143,10 @@ For the compose stack, `tools/dev-token.sh [role] [minutes]` signs a short-lived
 | `Api:RateLimitWindowSeconds` | 60 | Sliding window (6 segments) |
 | `Api:RequestTimeoutSeconds` | 10 | Deadline per `/api/v1` request; on expiry the request token is cancelled, which cancels the EF Core / Npgsql query in PostgreSQL, and the client gets 504 |
 | `Api:ExposeOpenApi` | false (true in `appsettings.Development.json`) | Serve `/openapi/v1.json` |
+| `Authentication:Session:AllowSessionLogin` | false (true in Development appsettings) | Allow `POST /api/v1/session` to exchange a JWT for a session cookie. Production stays off unless set explicitly (compose demo sets it). |
+| `Authentication:Session:CookieSecure` | unset (Secure outside Development) | Override the cookie Secure flag. Compose HTTP sets `false`. |
+| `Authentication:Session:CookieSameSite` | Strict | SameSite attribute for session and CSRF cookies |
+| `Authentication:Session:AllowedOrigins` | empty (loopback Vite origins in Development) | Origins allowed to create a session and to send cookie-authenticated mutations |
 
 ```bash
 ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/ShopFloorQc.Api
@@ -120,5 +160,5 @@ Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Ref
 `Cache-Control: no-store` (also on 500 and on rejected Host headers); Kestrel's `Server` header is off. A request with a
 Host header outside `AllowedHosts` gets 400 problem details.
 
-Not yet included: SignalR live stream (rest of #12), OIDC sign-in and dashboard login (#20 follow-ups), CORS allow-list, CSP/HSTS (#21),
-forwarded-header handling for a trusted reverse proxy.
+Not yet included: SignalR live stream (rest of #12), OIDC sign-in (#20 follow-up), CORS allow-list, API CSP/HSTS (#21),
+forwarded-header handling for a trusted reverse proxy. The dashboard already sends a CSP; this change does not alter it.

@@ -231,15 +231,37 @@ jobs:
           test "$(code -H "Authorization: Bearer $nobody" http://127.0.0.1:5080/api/v1/devices)" = "403"
           test "$(code -H "Authorization: Bearer $viewer" http://127.0.0.1:5080/api/v1/devices)" = "200"
           echo "401/403/200 for no token / no read role / Viewer OK"
+          # Same-origin session through the dashboard /api/ proxy (#20).
+          qe="$(tools/dev-token.sh QualityEngineer 15)"
+          echo "::add-mask::$qe"
+          login_code="$(curl -sS -o login.body -w '%{http_code}' -c smoke.cookies -b smoke.cookies \
+            -H 'Content-Type: application/json' \
+            -H 'Origin: http://127.0.0.1:5173' \
+            --data "{\"token\":\"$qe\"}" \
+            http://127.0.0.1:5173/api/v1/session)"
+          test "$login_code" = "200"
+          csrf="$(python3 -c 'import json; print(json.load(open("login.body"))["csrfToken"])')"
+          test -n "$csrf"
+          test "$(code -b smoke.cookies http://127.0.0.1:5173/api/v1/alerts)" = "200"
+          test "$(code -b smoke.cookies -H 'Origin: http://127.0.0.1:5173' -H 'Content-Type: application/json' -d '{}' \
+            -X POST http://127.0.0.1:5173/api/v1/alerts/1/acknowledge)" = "403"
+          ack_code="$(code -b smoke.cookies -H 'Origin: http://127.0.0.1:5173' -H "X-CSRF-Token: $csrf" \
+            -H 'Content-Type: application/json' -d '{}' -X POST http://127.0.0.1:5173/api/v1/alerts/1/acknowledge)"
+          # 404 if no alert exists yet, 200 if one was already written; CSRF must have passed (not 403).
+          case "$ack_code" in 200|404) ;; *) echo "::error::acknowledge through proxy returned $ack_code"; exit 1;; esac
+          echo "Dashboard proxy session login, GET /alerts and POST acknowledge (CSRF) OK"
           # End to end: simulator -> gateway -> PostgreSQL -> API.
           auth=(-H "Authorization: Bearer $viewer")
+          reached=0
           for i in $(seq 1 30); do
             if curl -fsS "${auth[@]}" http://127.0.0.1:5080/api/v1/devices/sim-01/characteristics | grep -q '"measurementCount"'; then
-              curl -fsS "${auth[@]}" http://127.0.0.1:5080/api/v1/devices; echo; echo "sim-01 data reached the API"; exit 0
+              curl -fsS "${auth[@]}" http://127.0.0.1:5080/api/v1/devices; echo; echo "sim-01 data reached the API"
+              reached=1
+              break
             fi
             sleep 2
           done
-          echo "::error::no sim-01 data in the API after 60 s"; exit 1
+          if [ "$reached" != 1 ]; then echo "::error::no sim-01 data in the API after 60 s"; exit 1; fi
       - name: Client address seen by the API (rate-limit partition for anonymous requests)
         run: |
           set -euo pipefail

@@ -5,7 +5,7 @@
 ```
 simulator --(Modbus TCP, network "plant", internal)--> gateway --(network "backend", internal)--> postgres
                                                                                                   ^
-dashboard (static, network "frontend")                    api (networks "backend" + "frontend") --+
+dashboard (static + /api/ proxy, network "frontend")      api (networks "backend" + "frontend") --+
 ```
 
 | Service | Image (built locally) | Base image (digest pinned) | User | Published on host |
@@ -34,7 +34,8 @@ docker compose up -d --build --wait
 curl http://127.0.0.1:5080/health                # Healthy
 # The API needs a token (#20); tools/dev-token.sh signs one with API_JWT_SIGNING_KEY from .env:
 curl -H "Authorization: Bearer $(tools/dev-token.sh Viewer 15)" http://127.0.0.1:5080/api/v1/devices   # sim-01 appears after a few seconds
-open http://127.0.0.1:5173/                      # dashboard (still demo data; live data is M3)
+# Same-origin session via the dashboard proxy (cookie + CSRF); see docs/API.md.
+open http://127.0.0.1:5173/                      # dashboard (still demo data; alert UI is #17)
 docker compose down        # keep the database volume
 docker compose down -v     # also delete the database volume
 ```
@@ -50,8 +51,11 @@ compose refuses to start until the key is set (tested, and checked in CI), and t
 an incomplete configuration. `tools/dev-token.sh [role] [minutes]` (default `Viewer`, 60) signs a short-lived HS256
 token with that key for local testing; it passes the key to `openssl` on its command line, so use it only on a
 single-user machine. A real deployment should use an identity provider (`Authentication__Schemes__Bearer__Authority`)
-instead of a shared key. The CI smoke test checks 401 without a token, 403 without a read role and 200 for `Viewer`. The API and
-gateway connect as the database owner in this dev stack; a least-privilege role is tracked in #43.
+instead of a shared key. The CI smoke test checks 401 without a token, 403 without a read role and 200 for `Viewer`, then logs in through
+the dashboard `/api/` proxy, lists alerts and posts an acknowledgement with the CSRF token. The compose file
+sets `Authentication__Session__AllowSessionLogin=true` and `CookieSecure=false` (HTTP demo, no TLS); both are
+fail-closed defaults in Production when unset. The API and gateway connect as the database owner in this dev
+stack; a least-privilege role is tracked in #43.
 
 ## Hardening
 
@@ -67,9 +71,10 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
 - The API's start-up guard refuses non-loopback listen URLs unless `Api:AllowRemoteAccess=true`. Only the compose
   file sets it (`Api__AllowRemoteAccess=true`), because inside a container the API has to listen on all
   interfaces (`Urls=http://+:8080`) for the published port to reach it. `AllowedHosts` stays an explicit list
-  (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The API requires bearer tokens (#20) and rate limits
-  per client (#41), but has no TLS: do not change the published address to `0.0.0.0` or put the stack on a shared
-  network.
+  (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The dashboard proxies `/api/` to the API with
+  `Host: api` and does not set `X-Forwarded-For`. The API requires a JWT (#20, Bearer or session cookie) and rate
+  limits per client (#41), but has no TLS: do not change the published address to `0.0.0.0` or put the stack on a
+  shared network.
 - Rate limiting in compose: requests to the published port are forwarded by Docker (docker-proxy or NAT), so the API
   sees the `frontend` network's gateway address as the client address, not the real client. Anonymous requests are
   partitioned by that address, so every anonymous client on the host shares one budget (120 requests per 60 s by

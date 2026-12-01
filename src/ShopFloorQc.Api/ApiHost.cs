@@ -17,6 +17,7 @@ public static class ApiHost
         ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
         services.AddOptions<ApiOptions>().Bind(builder.Configuration.GetSection(ApiOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<SessionOptions>().Bind(builder.Configuration.GetSection(SessionOptions.SectionName));
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddProblemDetails();
         services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => ApiAuthentication.AddBearerSecurityScheme(document)));
@@ -83,6 +84,9 @@ public static class ApiHost
         // Rate limiting after authentication (partition by token issuer + subject, else IP) and before authorization, so
         // floods of unauthenticated or forbidden requests are limited too.
         app.UseRateLimiter();
+        // Cookie-authenticated mutations need a CSRF token and a same-origin / allowed Origin check. Bearer-header
+        // requests are exempt: the browser does not attach Authorization automatically, so they are not cookie CSRF.
+        app.UseSessionCookieCsrf();
         app.UseAuthorization(); // fallback policy: authenticated user required unless an endpoint allows anonymous
         app.UseRequestTimeouts();
 
@@ -100,6 +104,7 @@ public static class ApiHost
         // Not rate limited and no request timeout: health checks must not be throttled.
         app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous().DisableRateLimiting().DisableRequestTimeout();
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().DisableRateLimiting().DisableRequestTimeout();
+        app.MapSessionEndpoints();
         app.MapQcEndpoints();
         return app;
     }

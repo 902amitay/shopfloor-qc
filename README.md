@@ -28,7 +28,7 @@ chart state to a **React dashboard**.
 
 > [!NOTE]
 > ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design.
-> The Web API requires JWT bearer tokens with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
+> The Web API requires JWT credentials (Bearer or an HttpOnly session cookie) with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
 > and applies per-client rate limits and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41));
 > keep it on loopback or a trusted network until it has been reviewed for wider exposure. See [Roadmap](#roadmap).
 
@@ -161,6 +161,9 @@ docker compose up -d --build --wait
 
 curl http://127.0.0.1:5080/health
 curl -H "Authorization: Bearer $(tools/dev-token.sh Viewer 15)" http://127.0.0.1:5080/api/v1/devices
+# Same-origin session through the dashboard proxy (HttpOnly cookie + CSRF):
+# curl -c - -H "Origin: http://127.0.0.1:5173" -H "Content-Type: application/json" \
+#   --data "{\"token\":\"$(tools/dev-token.sh Viewer 15)\"}" http://127.0.0.1:5173/api/v1/session
 # Dashboard: http://127.0.0.1:5173/
 
 docker compose down -v
@@ -275,6 +278,7 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | `Api:RateLimitPermits` / `Api:RateLimitWindowSeconds` | `120` / `60` | Sliding-window rate limit per client (token issuer + subject, else remote IP) |
 | `Api:RequestTimeoutSeconds` | `10` | Per-request deadline for `/api/v1`; cancels the database query and returns 504 |
 | `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences` and optional `ValidAlgorithms` (default HS256 with keys, RS256 with an authority); environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
+| `Authentication:Session:*` | login off; Secure cookies outside Development; `SameSite=Strict` | Dashboard same-origin session: token-exchange login (`AllowSessionLogin`), cookie Secure flag, allowed Origins. See [docs/API.md](docs/API.md) |
 
 **Docker Compose** (`.env`, from `.env.example`): `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (required),
 `API_JWT_ISSUER`, `API_JWT_AUDIENCE`, `API_JWT_SIGNING_KEY` (required), `API_PORT` (default `5080`),
@@ -291,18 +295,25 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | GET | `/api/v1/violations` | Stored rule violations, newest first |
 | GET | `/api/v1/alerts` | Alerts from rule violations, newest first (`state`, `device`, `from`, `to`, `limit`) |
 | POST | `/api/v1/alerts/{id}/acknowledge` | Acknowledge an alert (`QualityEngineer` or `Admin`; optional `note`) |
+| POST | `/api/v1/session` | Exchange a JWT for an HttpOnly session cookie (disabled in Production unless configured) |
+| POST | `/api/v1/session/logout` | Clear the session cookie |
+| GET | `/api/v1/session` | Session status (no token in the response) |
 | GET | `/health`, `/health/live` | Readiness and liveness (anonymous, status only) |
 
-Every `/api/v1` read endpoint requires a bearer token with a read role (`Viewer`, `QualityEngineer` or `Admin`). Acknowledging an alert requires `QualityEngineer` or `Admin`;
-missing or invalid tokens get 401, valid tokens without a read role get 403, both as problem details. Clients over the
-rate limit get 429 with `Retry-After`; requests that exceed the timeout get 504.
+Every `/api/v1` QC read endpoint requires a JWT with a read role (`Viewer`, `QualityEngineer` or `Admin`), as a Bearer
+header or an HttpOnly session cookie. Acknowledging an alert requires `QualityEngineer` or `Admin`; cookie-authenticated
+mutations also need a CSRF token and an allowed Origin. Missing or invalid tokens get 401, valid tokens without a read
+role get 403, both as problem details. Clients over the rate limit get 429 with `Retry-After`; requests that exceed the
+timeout get 504.
 
 Full reference with parameters and error responses: [docs/API.md](docs/API.md).
 
 ## Security
 
-- **Authentication.** JWT bearer tokens with Viewer / QualityEngineer / Admin role policies; the API fails closed
-  (refuses to start outside Development) without token-validation settings, and no signing key is committed.
+- **Authentication.** JWT credentials (Bearer header or HttpOnly `SameSite=Strict` session cookie) with Viewer /
+  QualityEngineer / Admin role policies; CSRF on cookie-authenticated mutations; the API fails closed (refuses to
+  start outside Development) without token-validation settings, and no signing key is committed. Token-exchange
+  login is off in Production unless explicitly configured. OIDC is still open in #20.
 - **Rate limiting and timeouts.** Per-client sliding-window limits (429 with `Retry-After`) and per-request timeouts
   that cancel the database query (504); health endpoints are exempt.
 - **Loopback by default.** The API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if
@@ -340,7 +351,7 @@ shopfloor-qc/
 
 The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
 
-- [ ] API authentication and role-based authorization ([#20](https://github.com/902amitay/shopfloor-qc/issues/20); API part done, dashboard sign-in open)
+- [ ] API authentication and role-based authorization ([#20](https://github.com/902amitay/shopfloor-qc/issues/20); API JWT and dashboard same-origin session done, OIDC sign-in still open)
 - [x] API rate limiting and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41))
 - [ ] Measurement data retention and partitioning ([#42](https://github.com/902amitay/shopfloor-qc/issues/42))
 - [ ] Least-privilege database role ([#43](https://github.com/902amitay/shopfloor-qc/issues/43))
