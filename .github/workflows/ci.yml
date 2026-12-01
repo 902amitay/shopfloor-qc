@@ -257,6 +257,18 @@ jobs:
             exit 1
           fi
           echo "Dashboard Content-Security-Policy exact match OK"
+          # The dashboard serves the alert UI bundle, and the API rejects the notes the UI refuses (same rules, #17).
+          bundle="$(curl -fsS http://127.0.0.1:5173/ | grep -o '/assets/[^"]*\.js' | sed -n 1p)"
+          test -n "$bundle"
+          curl -fsS "http://127.0.0.1:5173$bundle" | grep -q 'Acknowledge alert'
+          echo "Dashboard bundle contains the alert UI OK"
+          bidi_note="$(python3 -c 'import json; print(json.dumps({"note": "a\u202eb"}))')"
+          long_note="$(python3 -c 'import json; print(json.dumps({"note": "x" * 501}))')"
+          for body in "$bidi_note" "$long_note"; do
+            test "$(code -b smoke.cookies -H 'Origin: http://127.0.0.1:5173' -H "X-CSRF-Token: $csrf" \
+              -H 'Content-Type: application/json' -d "$body" -X POST http://127.0.0.1:5173/api/v1/alerts/1/acknowledge)" = "400"
+          done
+          echo "Acknowledge rejects a bidi override and a 501-character note through the proxy OK"
           # End to end: simulator -> gateway -> PostgreSQL -> API.
           auth=(-H "Authorization: Bearer $viewer")
           reached=0

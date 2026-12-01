@@ -2,6 +2,16 @@
 
 export const CSRF_HEADER = 'X-CSRF-Token'
 
+/** A failed session call. `status` is the HTTP status, or 0 when the request never completed (network error). */
+export class SessionError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'SessionError'
+    this.status = status
+  }
+}
+
 export type SessionInfo = {
   authenticated: boolean
   role: string | null
@@ -54,7 +64,7 @@ export function createAuthClient(options: AuthClientOptions = {}) {
   async function getSession(): Promise<SessionInfo> {
     const response = await doFetch('/api/v1/session', { credentials: 'same-origin' })
     if (!response.ok) {
-      throw new Error(`Session lookup failed (${response.status})`)
+      throw new SessionError(`Session lookup failed (${response.status})`, response.status)
     }
     return parseSession(response)
   }
@@ -86,7 +96,7 @@ export function createAuthClient(options: AuthClientOptions = {}) {
       body: JSON.stringify({ token }),
     })
     if (!response.ok) {
-      throw new Error(`Login failed (${response.status})`)
+      throw new SessionError(`Login failed (${response.status})`, response.status)
     }
     const session = await parseSession(response)
     devBearer = null
@@ -108,7 +118,7 @@ export function createAuthClient(options: AuthClientOptions = {}) {
     csrf.current = null
     devBearer = null
     if (!response.ok) {
-      throw new Error(`Logout failed (${response.status})`)
+      throw new SessionError(`Logout failed (${response.status})`, response.status)
     }
     return parseSession(response)
   }

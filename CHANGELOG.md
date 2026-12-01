@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Dashboard alert list and acknowledge flow (#17). The dashboard has a sign-in form (the token is posted once to
+  `POST /api/v1/session`, cleared from the page at once, never written to web storage) and shows
+  `GET /api/v1/alerts` with `state`, `device`, `from`, `to` (UTC) and `limit` filters, newest first, refreshed every
+  30 seconds. Only `QualityEngineer` and `Admin` see an acknowledge button; it opens a form with an optional note
+  (500 UTF-16 code units, same checks as the API) and sends `POST /api/v1/alerts/{id}/acknowledge` with the CSRF
+  token. 401 returns to sign-in; 400, 403, 404, 409, 429 (with `Retry-After`) and network errors are announced in
+  live regions. Notes and all server text render as plain text. No backend, CSP or proxy change; the compose smoke
+  test also checks that the dashboard bundle has the alert UI and that acknowledge rejects bidi and over-long notes.
 - Dashboard same-origin session (#20): nginx (compose) and the Vite dev server proxy `/api/` to the API; a
   Development (or explicitly configured) `POST /api/v1/session` exchanges a JWT for an HttpOnly `SameSite=Strict`
   session cookie, plus a CSRF cookie bound to that session (HMAC-SHA256 of a domain-separated message with an

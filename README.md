@@ -78,7 +78,10 @@ and flags out-of-control signals while the parts are still being made, without w
   development and integration tests ([docs/SIMULATOR.md](docs/SIMULATOR.md)).
 
 **Dashboard** (`dashboard/`)
-- React 19 + Vite + TypeScript capability table. It currently renders demo data; live API data is on the roadmap.
+- React 19 + Vite + TypeScript. Sign in with a short-lived token (same-origin HttpOnly session cookie, nothing in web
+  storage), list alerts from the API with filters, and acknowledge them with an optional note (`QualityEngineer` or
+  `Admin` only). The capability table still renders demo data; live chart data is on the roadmap
+  ([docs/DASHBOARD.md](docs/DASHBOARD.md)).
 
 ## Architecture
 
@@ -164,7 +167,8 @@ curl -H "Authorization: Bearer $(tools/dev-token.sh Viewer 15)" http://127.0.0.1
 # Same-origin session through the dashboard proxy (HttpOnly cookie + CSRF):
 # curl -c - -H "Origin: http://127.0.0.1:5173" -H "Content-Type: application/json" \
 #   --data "{\"token\":\"$(tools/dev-token.sh Viewer 15)\"}" http://127.0.0.1:5173/api/v1/session
-# Dashboard: http://127.0.0.1:5173/
+# Dashboard: http://127.0.0.1:5173/ - sign in by pasting a token, e.g. the output of
+#   tools/dev-token.sh QualityEngineer 15   (a Viewer token lists alerts but cannot acknowledge)
 
 docker compose down -v
 ```
@@ -363,7 +367,7 @@ The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
 - [x] Deterministic gateway/simulator integration tests ([#44](https://github.com/902amitay/shopfloor-qc/issues/44))
 - [ ] SignalR live stream ([#12](https://github.com/902amitay/shopfloor-qc/issues/12)) and live control charts in the dashboard ([#13](https://github.com/902amitay/shopfloor-qc/issues/13), [#27](https://github.com/902amitay/shopfloor-qc/issues/27))
 - [ ] X-bar/S and I-MR charts, Pp/Ppk, configurable Western Electric / Nelson rule sets ([#7](https://github.com/902amitay/shopfloor-qc/issues/7), [#8](https://github.com/902amitay/shopfloor-qc/issues/8), [#10](https://github.com/902amitay/shopfloor-qc/issues/10))
-- [x] Alert model and acknowledge API ([#16](https://github.com/902amitay/shopfloor-qc/issues/16)); dashboard list, notifiers and de-duplication still open ([#17](https://github.com/902amitay/shopfloor-qc/issues/17)-[#19](https://github.com/902amitay/shopfloor-qc/issues/19))
+- [x] Alert model and acknowledge API ([#16](https://github.com/902amitay/shopfloor-qc/issues/16)); [x] dashboard alert list and acknowledge ([#17](https://github.com/902amitay/shopfloor-qc/issues/17)); notifiers and de-duplication still open ([#18](https://github.com/902amitay/shopfloor-qc/issues/18), [#19](https://github.com/902amitay/shopfloor-qc/issues/19))
 
 Out of scope for the MVP: writing to devices, PLC programming, ERP/MES integration.
 
