@@ -35,7 +35,7 @@ curl http://127.0.0.1:5080/health                # Healthy
 # The API needs a token (#20); tools/dev-token.sh signs one with API_JWT_SIGNING_KEY from .env:
 curl -H "Authorization: Bearer $(tools/dev-token.sh Viewer 15)" http://127.0.0.1:5080/api/v1/devices   # sim-01 appears after a few seconds
 # Same-origin session via the dashboard proxy (cookie + CSRF); see docs/API.md.
-open http://127.0.0.1:5173/                      # dashboard (still demo data; alert UI is #17)
+open http://127.0.0.1:5173/                      # dashboard: sign in with `tools/dev-token.sh QualityEngineer 15`, then list and acknowledge alerts (docs/DASHBOARD.md)
 docker compose down        # keep the database volume
 docker compose down -v     # also delete the database volume
 ```
