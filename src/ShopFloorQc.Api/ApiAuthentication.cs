@@ -13,6 +13,34 @@ public static class ApiAuthentication
     /// <summary>Configuration section read by the JwtBearer handler.</summary>
     public const string BearerSection = "Authentication:Schemes:Bearer";
 
+    /// <summary>Default algorithm with <c>SigningKeys</c> (symmetric; what <c>dotnet user-jwts</c> and <c>tools/dev-token.sh</c> sign with).</summary>
+    public const string DefaultSymmetricAlgorithm = "HS256";
+
+    /// <summary>Default algorithm with an <c>Authority</c> (asymmetric keys from the provider's metadata).</summary>
+    public const string DefaultAuthorityAlgorithm = "RS256";
+
+    /// <summary>Algorithms that may be listed in <c>ValidAlgorithms</c>.</summary>
+    public static IReadOnlySet<string> SupportedAlgorithms { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512",
+    };
+
+    /// <summary>
+    /// Accepted token signing algorithms: <c>ValidAlgorithms</c> when configured, else HS256 with signing keys or RS256
+    /// with an authority.
+    /// </summary>
+    public static IReadOnlyList<string> SigningAlgorithms(IConfiguration bearer)
+    {
+        ArgumentNullException.ThrowIfNull(bearer);
+        var configured = bearer.GetSection("ValidAlgorithms").GetChildren().Select(c => c.Value).Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!.Trim()).ToList();
+        if (configured.Count > 0)
+        {
+            return configured;
+        }
+
+        return [string.IsNullOrWhiteSpace(bearer["Authority"]) ? DefaultSymmetricAlgorithm : DefaultAuthorityAlgorithm];
+    }
+
     /// <summary>Minimum length of a symmetric signing key (HS256 needs at least 256 bits).</summary>
     public const int MinSymmetricKeyBytes = 32;
 
@@ -46,8 +74,10 @@ public static class ApiAuthentication
     public static IServiceCollection AddShopFloorAuthentication(this IServiceCollection services)
     {
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
-        services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, o =>
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).PostConfigure<IConfiguration>((o, configuration) =>
         {
+            // Only the configured signing algorithm(s) are accepted (no algorithm substitution).
+            o.TokenValidationParameters.ValidAlgorithms = SigningAlgorithms(configuration.GetSection(BearerSection));
             o.IncludeErrorDetails = false; // no token validation details in WWW-Authenticate
             o.TokenValidationParameters.ClockSkew = TimeSpan.FromSeconds(30);
             o.TokenValidationParameters.RequireExpirationTime = true;
@@ -120,6 +150,11 @@ public static class ApiAuthentication
         if (audiences.Count == 0)
         {
             problems.Add("no ValidAudience(s)");
+        }
+
+        foreach (var algorithm in SigningAlgorithms(bearer).Where(a => !SupportedAlgorithms.Contains(a)))
+        {
+            problems.Add($"ValidAlgorithms contains unsupported '{algorithm}'");
         }
 
         if (!string.IsNullOrWhiteSpace(authority))

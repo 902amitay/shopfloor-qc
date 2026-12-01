@@ -19,8 +19,20 @@ public sealed class ApiOptions
     public bool ExposeOpenApi { get; set; }
 
     /// <summary>
-    /// Allow listening on non-loopback addresses and a wildcard <c>AllowedHosts</c>. The API has no authentication
-    /// yet (#20), so start-up fails unless this is set explicitly (for example inside a container on a private network).
+    /// Allow listening on non-loopback addresses and a wildcard <c>AllowedHosts</c>. There is no TLS yet, so start-up
+    /// fails unless this is set explicitly (for example inside a container on a private network).
     /// </summary>
     public bool AllowRemoteAccess { get; set; }
+
+    /// <summary>Requests allowed per client (token subject, else remote IP) in <see cref="RateLimitWindowSeconds"/>.</summary>
+    [Range(1, 100_000)]
+    public int RateLimitPermits { get; set; } = 120;
+
+    /// <summary>Sliding rate limit window in seconds.</summary>
+    [Range(1, 3_600)]
+    public int RateLimitWindowSeconds { get; set; } = 60;
+
+    /// <summary>Deadline for one API request in seconds; on expiry the request and its database query are cancelled (504).</summary>
+    [Range(1, 300)]
+    public int RequestTimeoutSeconds { get; set; } = 10;
 }

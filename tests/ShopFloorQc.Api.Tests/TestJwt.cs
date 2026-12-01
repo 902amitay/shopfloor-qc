@@ -12,7 +12,8 @@ public static class TestJwt
     public const string Issuer = "shopfloorqc-tests";
     public const string Audience = "shopfloorqc-api";
 
-    private static readonly byte[] Key = RandomNumberGenerator.GetBytes(32);
+    // 64 bytes, so HS384/HS512 tokens can be signed with the right key (algorithm-pinning tests).
+    private static readonly byte[] Key = RandomNumberGenerator.GetBytes(64);
 
     /// <summary>Bearer configuration as configuration keys (":" separators).</summary>
     public static IReadOnlyDictionary<string, string> Settings { get; } = new Dictionary<string, string>
@@ -27,7 +28,7 @@ public static class TestJwt
     public static IReadOnlyDictionary<string, string> EnvironmentVariables { get; } =
         Settings.ToDictionary(kv => kv.Key.Replace(":", "__", StringComparison.Ordinal), kv => kv.Value);
 
-    /// <summary>Create a token. Defaults: valid issuer/audience/key, expires in 10 minutes.</summary>
+    /// <summary>Create a token. Defaults: valid issuer/audience/key, HS256, expires in 10 minutes (no <c>exp</c> when <paramref name="withExpiry"/> is false).</summary>
     public static string Create(
         IEnumerable<string>? roles,
         string issuer = Issuer,
@@ -35,10 +36,13 @@ public static class TestJwt
         DateTime? notBefore = null,
         DateTime? expires = null,
         byte[]? key = null,
-        bool sign = true)
+        bool sign = true,
+        string subject = "test-user",
+        string algorithm = SecurityAlgorithms.HmacSha256,
+        bool withExpiry = true)
     {
         var now = DateTime.UtcNow;
-        var claims = new Dictionary<string, object> { ["sub"] = "test-user" };
+        var claims = new Dictionary<string, object> { ["sub"] = subject };
         var roleList = roles?.ToArray() ?? [];
         if (roleList.Length > 0)
         {
@@ -52,8 +56,8 @@ public static class TestJwt
             Claims = claims,
             NotBefore = notBefore ?? now.AddMinutes(-1),
             IssuedAt = notBefore ?? now.AddMinutes(-1),
-            Expires = expires ?? now.AddMinutes(10),
-            SigningCredentials = sign ? new SigningCredentials(new SymmetricSecurityKey(key ?? Key), SecurityAlgorithms.HmacSha256) : null,
+            Expires = withExpiry ? expires ?? now.AddMinutes(10) : null,
+            SigningCredentials = sign ? new SigningCredentials(new SymmetricSecurityKey(key ?? Key), algorithm) : null,
         };
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
     }

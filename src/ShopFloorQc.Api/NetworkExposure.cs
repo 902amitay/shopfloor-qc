@@ -44,7 +44,7 @@ public static class NetworkExposure
         if (problems.Count > 0)
         {
             throw new InvalidOperationException(
-                $"Refusing to start: {string.Join("; ", problems)}. Remote access is opt-in: set Api:AllowRemoteAccess=true only on a trusted network (no TLS or rate limiting yet, #41).");
+                $"Refusing to start: {string.Join("; ", problems)}. Remote access is opt-in: set Api:AllowRemoteAccess=true only on a trusted network (no TLS yet).");
         }
     }
 
