@@ -63,13 +63,13 @@ All notable changes to this project are documented here. The format follows [Kee
 - `Measurement` now carries `Characteristic` and `Area`.
 
 ### Added
-- Initial skeleton (GHI-003):
+- Initial skeleton:
   - `ShopFloorQc.Spc`: statistics, X-bar/R limits, Cp/Cpk, Western Electric rules 1-4.
   - `ShopFloorQc.Gateway`: multi-device Modbus TCP polling worker (FluentModbus), bounded channel, SPC monitor.
   - `tools/ModbusSimulator`: loopback Modbus TCP simulator for development and CI.
   - xUnit unit and integration tests; React + Vite + TypeScript dashboard with Vitest tests.
   - CI (build/test, dependency audit, gitleaks), Dependabot, contribution and security docs, MVP roadmap.
-- QA fixes for PR #1:
+- Review fixes for PR #1:
   - SPC monitor now uses frozen individuals-chart limits from a baseline (`SpcBaselineSize`, replaces `SpcWindowSize`); the tested point no longer influences its own sigma, so Rule 1 fires with small baselines and sustained shifts are not masked. New `IndividualsChart` in the SPC library.
   - Retargeted to .NET 10 (LTS); Microsoft.Extensions.* 10.0.15; CI runs .NET on Linux and Windows.
   - Nested device options validated on start (`GatewayOptionsValidator`), unique device names required.

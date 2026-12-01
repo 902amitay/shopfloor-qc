@@ -50,4 +50,4 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [ ] Security headers (CSP, HSTS), CORS allow-list
 - [ ] Input plausibility checks for Modbus values
 - [ ] Load test: 50 devices x 10 registers at 1 Hz
-- [ ] Production Docker images (non-root, pinned base images) and deployment docs; release checklist (requires owner approval)
+- [ ] Production Docker images (non-root, pinned base images) and deployment docs; release checklist
