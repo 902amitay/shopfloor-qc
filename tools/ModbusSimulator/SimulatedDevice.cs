@@ -21,8 +21,14 @@ public enum SimulatedArea
 /// The device can drop all client connections or go offline (<see cref="DropConnections"/>, <see cref="GoOffline"/>,
 /// <see cref="GoOnline"/>) to exercise reconnect logic.
 /// Binds to loopback by default; Modbus TCP has no authentication, so never expose it publicly.
+/// <para>
+/// Stopping the FluentModbus server blocks: each connection handler is disposed with a synchronous wait for its receive
+/// loop, and that loop needs a thread-pool thread to finish. Called from a thread-pool thread (async test code, or the
+/// gateway under test), this is sync-over-async and can starve the pool. In async code use <see cref="DisposeAsync"/>,
+/// <see cref="GoOfflineAsync"/> and <see cref="DropConnectionsAsync"/>, which run the blocking stop on a dedicated thread.
+/// </para>
 /// </summary>
-public sealed class SimulatedDevice : IDisposable
+public sealed class SimulatedDevice : IDisposable, IAsyncDisposable
 {
     /// <summary>Raw register value = round(value * ScaleFactor).</summary>
     public const double ScaleFactor = 100.0;
@@ -30,6 +36,7 @@ public sealed class SimulatedDevice : IDisposable
     private readonly object _gate = new();
     private ModbusTcpServer _server;
     private bool _online;
+    private bool _disposed;
 
     /// <summary>Start a simulated device listening on <paramref name="endpoint"/>.</summary>
     public SimulatedDevice(IPEndPoint endpoint)
@@ -133,33 +140,34 @@ public sealed class SimulatedDevice : IDisposable
         GoOnline();
     }
 
+    /// <summary><see cref="DropConnections"/> without blocking a thread-pool thread.</summary>
+    public async Task DropConnectionsAsync()
+    {
+        await GoOfflineAsync().ConfigureAwait(false);
+        GoOnline();
+    }
+
     /// <summary>Stop listening and close all connections (device powered off / cable pulled). Register values are kept.</summary>
     public void GoOffline()
     {
-        lock (_gate)
+        if (TakeOffline() is { } stopped)
         {
-            if (!_online)
-            {
-                return;
-            }
-
-            var holding = Registers(SimulatedArea.Holding).ToArray();
-            var input = Registers(SimulatedArea.Input).ToArray();
-            _server.Stop();
-            _server.Dispose();
-            _server = new ModbusTcpServer();
-            holding.CopyTo(Registers(SimulatedArea.Holding));
-            input.CopyTo(Registers(SimulatedArea.Input));
-            _online = false;
-            Disconnects++;
+            Stop(stopped);
         }
     }
+
+    /// <summary>
+    /// <see cref="GoOffline"/> without blocking a thread-pool thread: the server is stopped on a dedicated thread.
+    /// When the returned task completes, the old listener and its connections are closed.
+    /// </summary>
+    public Task GoOfflineAsync() => TakeOffline() is { } stopped ? StopOnDedicatedThreadAsync(stopped) : Task.CompletedTask;
 
     /// <summary>Listen again on the same endpoint.</summary>
     public void GoOnline()
     {
         lock (_gate)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_online)
             {
                 return;
@@ -173,16 +181,18 @@ public sealed class SimulatedDevice : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        lock (_gate)
+        var (server, online) = TakeForDispose();
+        if (server is not null)
         {
-            if (_online)
-            {
-                _server.Stop();
-            }
-
-            _server.Dispose();
-            _online = false;
+            Stop(server, online);
         }
+    }
+
+    /// <summary>Dispose without blocking a thread-pool thread (see the class remarks).</summary>
+    public ValueTask DisposeAsync()
+    {
+        var (server, online) = TakeForDispose();
+        return server is null ? ValueTask.CompletedTask : new ValueTask(StopOnDedicatedThreadAsync(server, online));
     }
 
     /// <summary>Reserve and release a free loopback TCP port.</summary>
@@ -192,6 +202,57 @@ public sealed class SimulatedDevice : IDisposable
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
+
+    // Swap in a fresh (not started) server that keeps the register values; return the running one for stopping.
+    private ModbusTcpServer? TakeOffline()
+    {
+        lock (_gate)
+        {
+            if (!_online)
+            {
+                return null;
+            }
+
+            var holding = Registers(SimulatedArea.Holding).ToArray();
+            var input = Registers(SimulatedArea.Input).ToArray();
+            var running = _server;
+            _server = new ModbusTcpServer();
+            holding.CopyTo(Registers(SimulatedArea.Holding));
+            input.CopyTo(Registers(SimulatedArea.Input));
+            _online = false;
+            Disconnects++;
+            return running;
+        }
+    }
+
+    private (ModbusTcpServer? Server, bool Online) TakeForDispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return (null, false);
+            }
+
+            _disposed = true;
+            var online = _online;
+            _online = false;
+            return (_server, online);
+        }
+    }
+
+    private static void Stop(ModbusTcpServer server, bool started = true)
+    {
+        if (started)
+        {
+            server.Stop();
+        }
+
+        server.Dispose();
+    }
+
+    private static Task StopOnDedicatedThreadAsync(ModbusTcpServer server, bool started = true) =>
+        Task.Factory.StartNew(() => Stop(server, started), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private Span<short> Registers(SimulatedArea area) => area == SimulatedArea.Input ? _server.GetInputRegisters() : _server.GetHoldingRegisters();
 }

@@ -25,10 +25,10 @@ public class StaleReadingSimulatorTests
     /// <summary>Simulate a device that refreshes once per <see cref="PollsPerUpdate"/> polls; return what reached the channel.</summary>
     private static async Task<List<double>> PollOversampled(int? counterAddress)
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         var device = Device(sim, counterAddress);
         var channel = new MeasurementChannel(10_000);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
         var generator = new MeasurementGenerator(nominal: 25.0, sigma: 0.05, seed: 3);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

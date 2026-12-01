@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using ShopFloorQc.Gateway;
 using ShopFloorQc.ModbusSimulator;
 using System.Net;
+using System.Net.Sockets;
 using ShopFloorQc.Spc;
 
 namespace ShopFloorQc.Gateway.IntegrationTests;
@@ -25,14 +27,14 @@ public class GatewaySimulatorTests
     [Fact]
     public async Task Poller_ReadsScaledHoldingRegistersFromSimulator()
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         sim.SetValue(0, 25.01);
         sim.SetValue(1, -3.5);
         sim.SetValue(2, 99.99);
 
         var device = DeviceFor(sim, "press-01");
         var channel = new MeasurementChannel(100);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
 
         using var cts = new CancellationTokenSource(Timeout);
@@ -55,8 +57,8 @@ public class GatewaySimulatorTests
     [Fact]
     public async Task PollingService_PollsMultipleDevicesConcurrently_AndIsolatesFaultyDevice()
     {
-        using var simA = SimulatedDevice.StartOnFreeLoopbackPort();
-        using var simB = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var simA = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var simB = SimulatedDevice.StartOnFreeLoopbackPort();
         simA.SetValue(0, 1.23);
         simB.SetValue(0, 4.56);
 
@@ -94,10 +96,10 @@ public class GatewaySimulatorTests
     [Fact]
     public async Task EndToEnd_SimulatedShift_TriggersSpcRule1()
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         var device = DeviceFor(sim, "lathe-07", registers: 1);
         var channel = new MeasurementChannel(100);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
         var monitor = new SpcMonitorService(channel, Options.Create(new GatewayOptions { SpcBaselineSize = 20 }), NullLogger<SpcMonitorService>.Instance);
         var generator = new MeasurementGenerator(nominal: 25.0, sigma: 0.05, seed: 7);
@@ -118,10 +120,10 @@ public class GatewaySimulatorTests
     [Fact]
     public async Task EndToEnd_SustainedShiftAfterBaseline_IsFlaggedOnEveryReading()
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         var device = DeviceFor(sim, "mill-02", registers: 1);
         var channel = new MeasurementChannel(100);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
         var monitor = new SpcMonitorService(channel, Options.Create(new GatewayOptions { SpcBaselineSize = 10 }), NullLogger<SpcMonitorService>.Instance);
         var generator = new MeasurementGenerator(nominal: 25.0, sigma: 0.05, seed: 11);
@@ -154,7 +156,7 @@ public class GatewaySimulatorTests
 
         await Assert.ThrowsAnyAsync<Exception>(() => reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, cts.Token));
 
-        using var sim = new SimulatedDevice(new IPEndPoint(IPAddress.Loopback, port));
+        await using var sim = new SimulatedDevice(new IPEndPoint(IPAddress.Loopback, port));
         sim.SetValue(0, 12.34);
         var raw = await reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, cts.Token);
         Assert.Equal(new ushort[] { 1234 }, raw);
@@ -168,5 +170,31 @@ public class GatewaySimulatorTests
 
         var ex = await Assert.ThrowsAsync<IOException>(() => reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, CancellationToken.None));
         Assert.Contains("did not resolve to any address", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Reader_Timeout_IsMeasuredOnItsTimeProvider()
+    {
+        // A device that accepts the connection and the request but never answers.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var time = new FakeTimeProvider();
+        var device = new DeviceOptions { Name = "silent", Host = "127.0.0.1", Port = port, RegisterCount = 1, TimeoutMs = 2000 };
+        using var reader = new FluentModbusRegisterReader(device, time);
+        using var cts = new CancellationTokenSource(Timeout);
+
+        var read = reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, cts.Token);
+        using var server = await listener.AcceptTcpClientAsync(cts.Token);
+        var request = new byte[12]; // MBAP header (7) + FC03 PDU (5)
+        await server.GetStream().ReadExactlyAsync(request, cts.Token);
+
+        // The request is on the wire and unanswered: only the reader's clock decides when it times out.
+        time.Advance(TimeSpan.FromMilliseconds(1999));
+        await Task.Yield();
+        Assert.False(read.IsCompleted, "timed out before TimeoutMs of the reader's clock");
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        var ex = await Assert.ThrowsAsync<TimeoutException>(() => read.WaitAsync(cts.Token));
+        Assert.Contains("did not respond within 2000 ms", ex.Message, StringComparison.Ordinal);
     }
 }
