@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
   dedicated thread. The Modbus reader's connect/read timeout runs on an injectable `TimeProvider` and is the only read
   timeout (no socket `ReceiveTimeout`). The backoff and offline/health tests run cadence, backoff and staleness on a
   stepped fake clock with real socket I/O, and logic-only simulator tests no longer depend on read timeouts.
+- HangGuard's 60 s test deadline now trips on a dedicated thread, so it still fires when the thread pool is starved
+  (#44). `SimulatedDevice.GoOnline` throws if a previous `GoOfflineAsync` has not completed.
 
 ### Added
 - Alert model and acknowledge API (#16): an open alert is created in the same transaction as each rule violation
@@ -25,6 +27,10 @@ All notable changes to this project are documented here. The format follows [Kee
   indexes include `(raised_at DESC, id DESC)` and `(device, raised_at)`. Deploy the migration with the new gateway
   (an older writer can insert a violation without an alert); the backfill locks `violations` for about 4.4 s per
   500,000 rows; the `ON DELETE RESTRICT` foreign key is a consideration for retention (#42).
+- CI job `Gateway integration (capped thread pool)`: `ShopFloorQc.Gateway.IntegrationTests` on Ubuntu with
+  `DOTNET_ThreadPool_ForceMaxWorkerThreads=4`, `--blame-hang-timeout` 90 s, a 180 s step timeout, and a 10-minute job timeout, so a
+  regression to a synchronous FluentModbus `Stop` is caught under pool pressure (#44).
+
 - API rate limiting and request timeouts (#41): sliding window per client (token issuer + subject, else remote IP),
   429 problem details with `Retry-After`, applied before authorization; per-request timeout (default 10 s) that
   cancels the request token through the store to the EF Core / Npgsql query, 504 problem details; health endpoints

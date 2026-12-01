@@ -95,6 +95,38 @@ jobs:
       - name: Idempotent migration script (for review)
         run: dotnet ef migrations script --idempotent --project src/ShopFloorQc.Storage.Postgres --configuration Release --no-build
 
+  threadpool:
+    name: Gateway integration (capped thread pool)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore tests/ShopFloorQc.Gateway.IntegrationTests
+      - name: Build
+        run: dotnet build tests/ShopFloorQc.Gateway.IntegrationTests -c Release --no-restore
+      - name: Test under a capped thread pool
+        env:
+          # Applied only to this step: capping restore/build can stall NuGet/MSBuild.
+          # Same cap that reproduced a synchronous FluentModbus Stop hanging the suite (#44).
+          DOTNET_ThreadPool_ForceMaxWorkerThreads: "4"
+          DOTNET_PROCESSOR_COUNT: "2"
+        run: |
+          # 90s is the vstest duration format (hh:mm:ss is rejected). timeout is the backstop if
+          # the testhost itself stops responding; the job timeout covers restore and build too.
+          timeout -k 10 180 dotnet test tests/ShopFloorQc.Gateway.IntegrationTests -c Release --no-build \
+            --blame-hang-timeout 90s \
+            --logger "console;verbosity=normal" \
+            --logger "trx;LogFilePrefix=threadpool"
+
   dashboard:
     name: Dashboard build & test
     runs-on: ubuntu-latest

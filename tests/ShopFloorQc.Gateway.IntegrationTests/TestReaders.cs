@@ -24,4 +24,36 @@ internal static class HangGuard
     /// process can be paused for tens of seconds (observed in the issue #44 stress runs on a loaded VM).
     /// </summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// A cancellation token source that cancels after <see cref="Timeout"/>. The timer runs on a dedicated thread:
+    /// <see cref="CancellationTokenSource(TimeSpan)"/> uses the thread-pool timer queue, which does not fire when the
+    /// pool is starved (issue #44).
+    /// </summary>
+    public static CancellationTokenSource CreateTokenSource() => CreateTokenSource(Timeout);
+
+    /// <summary>A cancellation token source that cancels after <paramref name="timeout"/> on a dedicated thread.</summary>
+    public static CancellationTokenSource CreateTokenSource(TimeSpan timeout)
+    {
+        var cts = new CancellationTokenSource();
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (!cts.Token.WaitHandle.WaitOne(timeout) && !cts.IsCancellationRequested)
+                {
+                    cts.Cancel();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "HangGuard",
+        };
+        thread.Start();
+        return cts;
+    }
 }
