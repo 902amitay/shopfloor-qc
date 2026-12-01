@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using ShopFloorQc.Gateway;
 using ShopFloorQc.ModbusSimulator;
 
@@ -9,7 +10,8 @@ namespace ShopFloorQc.Gateway.IntegrationTests;
 /// <summary>#4 reconnect and backoff against a simulator that drops connections or goes offline; #5 health over real polling.</summary>
 public class ReconnectSimulatorTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+    // Overall liveness guard per test, not a threshold: on Windows every refused connect to an offline device takes ~2 s.
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
     private static DeviceOptions Device(SimulatedDevice sim, string name) => new()
     {
@@ -54,7 +56,10 @@ public class ReconnectSimulatorTests
         var channel = new MeasurementChannel(options.ChannelCapacity);
         var tracker = new DeviceStatusTracker(time);
         var health = new DeviceHealthCheck(Options.Create(options), tracker, time);
-        using var service = new PollingService(Options.Create(options), new FluentModbusRegisterReaderFactory(), channel, time, NullLoggerFactory.Instance, tracker);
+        // Readers without a wall-clock timeout: the offline device fails by refusal (immediately on Linux, after ~2 s
+        // on Windows) and a slow round trip of the stable device must not count as a failure.
+        var readers = new FluentModbusRegisterReaderFactory(new FakeTimeProvider());
+        using var service = new PollingService(Options.Create(options), readers, channel, time, NullLoggerFactory.Instance, tracker);
         using var cts = new CancellationTokenSource(Timeout);
         var drain = Task.Run(async () =>
         {
@@ -117,7 +122,7 @@ public class ReconnectSimulatorTests
         sim.SetValue(0, 4.2);
         var device = Device(sim, "drop");
         var channel = new MeasurementChannel(1000);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device); // a dropped connection fails at once; no timeout needed
         var status = new DeviceStatusTracker(TimeProvider.System).For(device.Name);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance, status);
         using var cts = new CancellationTokenSource(Timeout);

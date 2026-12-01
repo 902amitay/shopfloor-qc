@@ -69,7 +69,7 @@ public class GatewaySimulatorTests
         options.Devices.Add(new DeviceOptions { Name = "dev-dead", Host = "127.0.0.1", Port = 1, PollIntervalMs = 50 });
 
         var channel = new MeasurementChannel(options.ChannelCapacity);
-        using var service = new PollingService(Options.Create(options), new FluentModbusRegisterReaderFactory(), channel, TimeProvider.System, NullLoggerFactory.Instance);
+        using var service = new PollingService(Options.Create(options), new FluentModbusRegisterReaderFactory(new FakeTimeProvider()), channel, TimeProvider.System, NullLoggerFactory.Instance);
 
         using var cts = new CancellationTokenSource(Timeout);
         await service.StartAsync(cts.Token);
@@ -150,8 +150,8 @@ public class GatewaySimulatorTests
     public async Task Reader_ReconnectsWhenDeviceComesBack()
     {
         var port = SimulatedDevice.GetFreeTcpPort();
-        var device = new DeviceOptions { Name = "late", Host = "127.0.0.1", Port = port, RegisterCount = 1, TimeoutMs = 5000 };
-        using var reader = new FluentModbusRegisterReader(device);
+        var device = new DeviceOptions { Name = "late", Host = "127.0.0.1", Port = port, RegisterCount = 1 };
+        using var reader = TestReaders.WithoutWallClockTimeout(device); // the first read fails by refusal, not by timeout
         using var cts = new CancellationTokenSource(Timeout);
 
         await Assert.ThrowsAnyAsync<Exception>(() => reader.ReadRegistersAsync(RegisterArea.Holding, 0, 1, cts.Token));
