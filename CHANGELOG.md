@@ -17,7 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - CI job `Gateway integration (capped thread pool)`: `ShopFloorQc.Gateway.IntegrationTests` on Ubuntu with
-  `DOTNET_ThreadPool_ForceMaxWorkerThreads=4`, `--blame-hang-timeout` 90 s, and a 10-minute job timeout, so a
+  `DOTNET_ThreadPool_ForceMaxWorkerThreads=4`, `--blame-hang-timeout` 90 s, a 180 s step timeout, and an 8-minute job timeout, so a
   regression to a synchronous FluentModbus `Stop` is caught under pool pressure (#44).
 
 - API rate limiting and request timeouts (#41): sliding window per client (token issuer + subject, else remote IP),
