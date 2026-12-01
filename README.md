@@ -271,7 +271,7 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | `Api:AllowRemoteAccess` | `false` | Explicit opt-in to listen beyond loopback (see below) |
 | `Api:RateLimitPermits` / `Api:RateLimitWindowSeconds` | `120` / `60` | Sliding-window rate limit per client (token issuer + subject, else remote IP) |
 | `Api:RequestTimeoutSeconds` | `10` | Per-request deadline for `/api/v1`; cancels the database query and returns 504 |
-| `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences`; environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
+| `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences` and optional `ValidAlgorithms` (default HS256 with keys, RS256 with an authority); environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
 
 **Docker Compose** (`.env`, from `.env.example`): `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (required),
 `API_JWT_ISSUER`, `API_JWT_AUDIENCE`, `API_JWT_SIGNING_KEY` (required), `API_PORT` (default `5080`),

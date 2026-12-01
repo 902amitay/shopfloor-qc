@@ -43,7 +43,9 @@ JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Micro
   text only (`Healthy` / `Unhealthy`), no check names, device names or exception text.
 - 401 (no, expired, not-yet-valid, wrong issuer/audience, bad signature or unsigned token) and 403 (valid token without a
   read role; role names are case-sensitive) are problem details. `WWW-Authenticate` is a bare `Bearer` with no
-  validation details. Clock skew is 30 s; tokens must be signed and carry `exp`.
+  validation details. Clock skew is 30 s; tokens must be signed and carry `exp`. Only the configured signing algorithm is
+  accepted (`ValidAlgorithms`; default `HS256` with `SigningKeys`, `RS256` with an `Authority`), so a token signed with
+  the right key but another algorithm is rejected.
 - Configuration lives under `Authentication:Schemes:Bearer`, from environment variables or user-secrets only; nothing
   secret is committed. Outside Development the API **refuses to start** unless it has `ValidAudience(s)` and either
   `Authority` (absolute https URL of the identity provider; keys come from its metadata) or `ValidIssuer(s)` plus
@@ -56,6 +58,7 @@ JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Micro
 | `Authentication__Schemes__Bearer__ValidIssuer` (or `ValidIssuers__0`, ...) | Accepted `iss` |
 | `Authentication__Schemes__Bearer__ValidAudiences__0` (or `ValidAudience`) | Accepted `aud` |
 | `Authentication__Schemes__Bearer__SigningKeys__0__Issuer` / `__Value` | Symmetric key (base64, >= 32 bytes) for that issuer. Local/demo use |
+| `Authentication__Schemes__Bearer__ValidAlgorithms__0` | Accepted signing algorithm (optional). Default `HS256` with signing keys, `RS256` with an authority. Unsupported values (e.g. `none`) refuse start-up |
 
 Development tokens come from `dotnet user-jwts`, which stores the signing key in user-secrets (`UserSecretsId`
 `shopfloorqc-api`). `appsettings.Development.json` holds only its issuer (`dotnet-user-jwts`) and audience
@@ -79,14 +82,15 @@ For the compose stack, `tools/dev-token.sh [role] [minutes]` signs a short-lived
   - An authenticated request is counted against its token's issuer + `sub`, so one user cannot use up another user's budget. A new token for the same subject shares the budget.
   - Anything else (no token or an invalid one) is counted against the remote IP address.
   - The limiter runs after authentication and before authorization, so floods of 401 and 403 requests (token guessing, wrong role) are throttled too.
-  - A rejection is `429` problem details with `Retry-After` in seconds (one window segment, 10 s by default), with no queueing.
+  - A rejection is `429` problem details with `Retry-After` in whole seconds (rounded up), with no queueing. The value is exact: the time until enough of the client's permits leave the window, which can be up to the full window (60 s by default). If a limiter reports no retry time, the full window is sent.
+  - The window is split into 6 segments; a permit taken in one segment returns when that segment leaves the window.
   - The log records only the partition kind (`user`/`ip`), not the subject or the address.
 - **Request timeout:** each `/api/v1` request has a deadline (`Api:RequestTimeoutSeconds`). On expiry, `HttpContext.RequestAborted` is cancelled.
   - The endpoints pass that token to the store, and the store passes it to every EF Core query. Npgsql then sends a cancel request, and PostgreSQL stops the statement (`57014 canceling statement due to user request`).
   - The client gets `504` problem details.
   - A test proves the cancellation inside PostgreSQL by blocking a query on a table lock.
 - `/health` and `/health/live` are neither rate limited nor subject to the timeout, so health checks are never throttled.
-- Behind a reverse proxy, the remote address is the proxy's address. Forwarded headers are not configured, so anonymous clients behind one proxy share a budget. Authenticated users are unaffected.
+- `X-Forwarded-For`, `X-Real-IP` and `Forwarded` are ignored for partitioning: they are client-controlled, and rotating them does not escape the limit (tested). Behind a reverse proxy, the remote address is therefore the proxy's address, so anonymous clients behind one proxy share a budget. Authenticated users are unaffected.
 - The request timeout middleware does nothing while a debugger is attached (framework behaviour).
 
 ## Configuration
