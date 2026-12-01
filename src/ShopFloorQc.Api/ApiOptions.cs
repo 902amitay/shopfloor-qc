@@ -24,7 +24,7 @@ public sealed class ApiOptions
     /// </summary>
     public bool AllowRemoteAccess { get; set; }
 
-    /// <summary>Requests allowed per client (token subject, else remote IP) in <see cref="RateLimitWindowSeconds"/>.</summary>
+    /// <summary>Requests allowed per client (token issuer + subject, else remote IP) in <see cref="RateLimitWindowSeconds"/>.</summary>
     [Range(1, 100_000)]
     public int RateLimitPermits { get; set; } = 120;
 

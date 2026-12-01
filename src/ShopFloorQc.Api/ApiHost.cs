@@ -78,7 +78,7 @@ public static class ApiHost
         app.UseStatusCodePages();  // bare 4xx/5xx (e.g. unmatched routes, rejected Host) -> problem details
         app.UseHostFiltering();
         app.UseAuthentication();
-        // Rate limiting after authentication (partition by token subject, else IP) and before authorization, so
+        // Rate limiting after authentication (partition by token issuer + subject, else IP) and before authorization, so
         // floods of unauthenticated or forbidden requests are limited too.
         app.UseRateLimiter();
         app.UseAuthorization(); // fallback policy: authenticated user required unless an endpoint allows anonymous
