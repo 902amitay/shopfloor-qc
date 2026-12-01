@@ -18,6 +18,9 @@ dashboard (static, network "frontend")                    api (networks "backend
 
 Full digests are in the Dockerfiles and `compose.yaml`. Dependabot (`docker` and `docker-compose` ecosystems)
 proposes digest/patch updates; majors of .NET, PostgreSQL and Node move with a deliberate retarget.
+nginx stays on the stable (even-minor) line: mainline minors 1.31, 1.33, ... 1.39 of `nginxinc/nginx-unprivileged` are
+ignored in `.github/dependabot.yml` as `~> 1.31.0`-style ranges (Dependabot cannot express "odd minor"); extend the list
+when a new mainline minor appears.
 
 ## Quickstart
 
