@@ -93,6 +93,9 @@ describe('alerts client', () => {
     [404, 'notFound'],
     [409, 'conflict'],
     [500, 'server'],
+    [502, 'network'],
+    [503, 'network'],
+    [504, 'network'],
   ] as const)('maps status %i to %s', async (status, kind) => {
     const api = createAlertsApi(vi.fn().mockResolvedValue(problem(status, 'Problem')))
     await expect(api.acknowledge(1, null)).rejects.toMatchObject({ name: 'ApiError', kind, status })
@@ -114,9 +117,18 @@ describe('alerts client', () => {
     await expect(odd.list()).rejects.toMatchObject({ kind: 'rateLimited', retryAfterSeconds: null })
   })
 
-  it('survives a non-JSON error body such as a proxy error page', async () => {
-    const api = createAlertsApi(vi.fn().mockResolvedValue(new Response('<html>Bad gateway</html>', { status: 502 })))
-    await expect(api.list()).rejects.toMatchObject({ kind: 'server', status: 502 })
+  it('treats nginx 502/503/504, including a non-JSON HTML body, as a network failure', async () => {
+    const html = new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } })
+    await expect(createAlertsApi(vi.fn().mockResolvedValue(html)).list()).rejects.toMatchObject({
+      kind: 'network',
+      status: 502,
+      message: 'The server could not be reached.',
+    })
+    for (const status of [502, 503, 504]) {
+      const api = createAlertsApi(vi.fn().mockResolvedValue(problem(status, 'Unavailable')))
+      await expect(api.list()).rejects.toMatchObject({ kind: 'network', status })
+      await expect(api.acknowledge(1, null)).rejects.toMatchObject({ kind: 'network', status })
+    }
   })
 
   it('reports a network failure as a network error', async () => {
