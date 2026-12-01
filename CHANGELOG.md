@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - Document the `AlertAcknowledge` migration time (about 6 s per 500,000 existing rows in total; the two list indexes
-  are created before the backfill and account for about 0.5-0.6 s of that; the `violations` lock is held for the
+  are created before the backfill, so they add about 1-1.8 s of that (building them after the backfill would take about 0.5 s); the `violations` lock is held for the
   whole migration), that the 500-character acknowledgement note limit is counted in UTF-16 code units, and that a
   local database which applied an earlier revision of that migration needs a re-migrate (migrating down and up again
   deletes existing acknowledgements). PostgreSQL tests now fail if the `alerts.violation_id` foreign key is missing

@@ -66,7 +66,7 @@ The migration runs in one transaction. It takes about 6 s per 500,000 existing r
 measured on PostgreSQL 17). Creating `alerts` with a foreign key takes `SHARE ROW EXCLUSIVE` on `violations`, which
 blocks concurrent violation inserts for the whole migration, not only the backfill. Reads are not blocked. The two
 list indexes (`raised_at DESC, id DESC` and `(device, raised_at)`) are created in the same transaction, before the
-backfill, and account for about 0.5-0.6 s of that. That timing is documented here rather than changing the shipped
+backfill, so they add about 1-1.8 s of that (building them after the backfill would take about 0.5 s). That timing is documented here rather than changing the shipped
 `AlertAcknowledge` migration: the migration is already on `main`, and editing `Up()` would not re-run on databases
 that have already applied it. A follow-up migration that dropped and recreated the indexes would not remove the
 index-build time from first-time applies of `AlertAcknowledge`, so it is not justified.
