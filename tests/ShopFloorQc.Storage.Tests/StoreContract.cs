@@ -159,6 +159,37 @@ internal static class StoreContract
         Assert.Equal(1, Assert.Single(acked).Rule);
     }
 
+    public static async Task Alerts_RejectDisallowedNotes_AndTruncateAcknowledgedAt(IQcStore store)
+    {
+        await store.AddViolationsAsync(
+        [
+            new ViolationRecord("press-01", "bore", 1, 26, T0),
+            new ViolationRecord("lathe-02", "od", 2, 10.5, T0.AddSeconds(1)),
+        ], default);
+        var all = await store.ListAlertsAsync(null, null, All, default);
+        var firstId = all.Single(a => a.Rule == 1).Id;
+        var secondId = all.Single(a => a.Rule == 2).Id;
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.AcknowledgeAlertAsync(firstId, "iss|qe", "abc\0def", T0, default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.AcknowledgeAlertAsync(firstId, "iss|qe", "bidi\u202e", T0, default));
+        Assert.Equal(AlertStates.Open, (await store.ListAlertsAsync(null, null, All, default)).Single(a => a.Id == firstId).State);
+
+        var at = T0.AddTicks(7);
+        var acked = await store.AcknowledgeAlertAsync(firstId, "iss|qe", "ok\tline\n2", at, default);
+        Assert.Equal(AcknowledgeAlertStatus.Acknowledged, acked.Status);
+        Assert.Equal(AlertFieldLimits.TruncateToMicroseconds(at), acked.Alert!.AcknowledgedAt);
+        Assert.Equal(0, acked.Alert.AcknowledgedAt!.Value.Ticks % 10);
+        Assert.Equal("ok\tline\n2", acked.Alert.Note);
+
+        var again = await store.AcknowledgeAlertAsync(firstId, "iss|other", "ignored", at.AddMinutes(1), default);
+        Assert.Equal(acked.Alert, again.Alert);
+
+        var second = await store.AcknowledgeAlertAsync(secondId, "iss|qe", null, at, default);
+        Assert.Equal(AcknowledgeAlertStatus.Acknowledged, second.Status);
+    }
+
     public static async Task EmptyBatches_AreNoOps_AndPingSucceeds(IQcStore store)
     {
         await store.AddMeasurementsAsync([], default);

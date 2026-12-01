@@ -111,4 +111,81 @@ public class AlertPostgresTests
         var expectedNote = after.AcknowledgedBy == "iss|a" ? "a" : "b";
         Assert.Equal(expectedNote, after.Note);
     }
+
+    [PostgresFact]
+    public async Task Migration_CreatesListIndexes_AndUniqueViolationId()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+        await using var conn = new NpgsqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        await using var indexes = new NpgsqlCommand(
+            "SELECT indexname FROM pg_indexes WHERE tablename = 'alerts' ORDER BY indexname", conn);
+        await using var reader = await indexes.ExecuteReaderAsync();
+        var names = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        Assert.Contains("ix_alerts_violation_id", names);
+        Assert.Contains("ix_alerts_state_raised_at", names);
+        Assert.Contains("ix_alerts_raised_at_id", names);
+        Assert.Contains("ix_alerts_device_raised_at", names);
+    }
+
+    [PostgresFact]
+    public async Task UniqueViolationId_RejectsASecondAlertForTheSameViolation()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+        var store = db.CreateStore();
+        await store.AddViolationsAsync([new ViolationRecord("press-01", "bore", 1, 26, T0)], default);
+        var alert = Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 1), default));
+
+        await using var conn = new NpgsqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            """
+            INSERT INTO alerts (violation_id, device, characteristic, rule, severity, value, raised_at, state)
+            VALUES ($1, 'press-01', 'bore', 1, 'High', 26, TIMESTAMPTZ '2026-12-01 08:00:00+00', 'Open');
+            """,
+            conn);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = alert.ViolationId });
+        var ex = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
+        Assert.Equal("23505", ex.SqlState);
+        Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default));
+    }
+
+    [PostgresFact]
+    public async Task AddViolations_IsAtomic_WhenTheAlertInsertFails()
+    {
+        await using var db = await PostgresTestDatabase.CreateAsync();
+        await using var conn = new NpgsqlConnection(db.ConnectionString);
+        await conn.OpenAsync();
+        await using (var setup = new NpgsqlCommand(
+            """
+            CREATE FUNCTION sfqc_test_refuse_alert() RETURNS trigger AS $$
+            BEGIN
+                RAISE EXCEPTION 'test: refuse alert insert';
+            END;
+            $$ LANGUAGE plpgsql;
+            CREATE TRIGGER sfqc_test_refuse_alert
+                BEFORE INSERT ON alerts
+                FOR EACH ROW
+                EXECUTE FUNCTION sfqc_test_refuse_alert();
+            """,
+            conn))
+        {
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        var store = db.CreateStore();
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+            store.AddViolationsAsync([new ViolationRecord("press-01", "bore", 1, 26, T0)], default));
+        Assert.Contains("refuse alert insert", ex.ToString(), StringComparison.Ordinal);
+
+        await using var v = new NpgsqlCommand("SELECT count(*) FROM violations", conn);
+        await using var a = new NpgsqlCommand("SELECT count(*) FROM alerts", conn);
+        Assert.Equal(0L, (long)(await v.ExecuteScalarAsync())!);
+        Assert.Equal(0L, (long)(await a.ExecuteScalarAsync())!);
+    }
 }

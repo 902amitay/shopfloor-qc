@@ -20,7 +20,11 @@ All notable changes to this project are documented here. The format follows [Kee
   Admin; optional note, max 500 characters). Acknowledgement is idempotent and takes `acknowledgedBy` from the
   token's issuer and subject, never the body; 404/409 problem details; `xmin` optimistic concurrency. Severity is a
   static mapping of the Western Electric rule (rule 1 = High, rules 2-4 = Medium), a product choice that can become
-  configurable later (#10).
+  configurable later (#10). Notes reject control characters other than tab/CR/LF and bidirectional overrides (400);
+  an `acknowledgedBy` longer than 512 characters is 400; `acknowledgedAt` is stored at microsecond precision; list
+  indexes include `(raised_at DESC, id DESC)` and `(device, raised_at)`. Deploy the migration with the new gateway
+  (an older writer can insert a violation without an alert); the backfill locks `violations` for about 4.4 s per
+  500,000 rows; the `ON DELETE RESTRICT` foreign key is a consideration for retention (#42).
 - API rate limiting and request timeouts (#41): sliding window per client (token issuer + subject, else remote IP),
   429 problem details with `Retry-After`, applied before authorization; per-request timeout (default 10 s) that
   cancels the request token through the store to the EF Core / Npgsql query, 504 problem details; health endpoints

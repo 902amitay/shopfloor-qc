@@ -195,4 +195,102 @@ public class AlertTests
         Assert.Equal(JsonValueKind.Null, body.GetProperty("note").ValueKind);
         Assert.Equal($"{TestJwt.Issuer}|test-user", body.GetProperty("acknowledgedBy").GetString());
     }
+
+    [Theory]
+    [InlineData("{\"note\":\"abc\\u0000def\"}")]
+    [InlineData("{\"note\":\"\\u0000\"}")]
+    [InlineData("{\"note\":\"bell\\u0007\"}")]
+    [InlineData("{\"note\":\"\\u202e\"}")]
+    public async Task Acknowledge_NoteWithControlCharacters_Returns400(string json)
+    {
+        var store = await TestData.SeededAsync();
+        await using var factory = new ApiFactory(store, clientRole: Roles.QualityEngineer);
+        using var client = factory.CreateClient();
+        var id = (await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Single(a => a.Rule == 1).Id;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/alerts/{id}/acknowledge")
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.True(problem.GetProperty("errors").TryGetProperty("note", out _));
+        Assert.Equal(AlertStates.Open, (await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Single(a => a.Id == id).State);
+    }
+
+    [Fact]
+    public async Task Acknowledge_OverlongAcknowledgedBy_Returns400()
+    {
+        var store = await TestData.SeededAsync();
+        await using var factory = new ApiFactory(store, clientRole: null);
+        using var client = factory.CreateClient();
+        var id = (await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Single(a => a.Rule == 1).Id;
+        var token = TestJwt.Create([Roles.QualityEngineer], subject: new string('s', AlertFieldLimits.AcknowledgedByMaxLength));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/alerts/{id}/acknowledge")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.True(problem.GetProperty("errors").TryGetProperty("acknowledgedBy", out _));
+        Assert.Equal(AlertStates.Open, (await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Single(a => a.Id == id).State);
+    }
+
+    [Fact]
+    public async Task Acknowledge_TruncatesAcknowledgedAtToMicroseconds()
+    {
+        var store = await TestData.SeededAsync();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
+            new DateTimeOffset(2026, 12, 1, 13, 20, 58, 198, TimeSpan.Zero).AddTicks(1));
+        await using var factory = new ApiFactory(store, clientRole: Roles.QualityEngineer, clock: clock);
+        using var client = factory.CreateClient();
+        var id = (await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Single(a => a.Rule == 1).Id;
+
+        using var first = await client.PostAsJsonAsync($"/api/v1/alerts/{id}/acknowledge", new { note = "first" });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var body = await first.Content.ReadFromJsonAsync<JsonElement>(Json);
+        var at = body.GetProperty("acknowledgedAt").GetDateTimeOffset();
+        Assert.Equal(0, at.Ticks % 10);
+        Assert.Equal(AlertFieldLimits.TruncateToMicroseconds(clock.GetUtcNow()), at.ToUniversalTime());
+
+        using var second = await client.PostAsJsonAsync($"/api/v1/alerts/{id}/acknowledge", new { note = "ignored" });
+        var again = await second.Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(body.GetProperty("acknowledgedAt").GetString(), again.GetProperty("acknowledgedAt").GetString());
+        Assert.Equal("first", again.GetProperty("note").GetString());
+    }
+
+    [Fact]
+    public async Task Acknowledge_IsRateLimited()
+    {
+        var store = await TestData.SeededAsync();
+        await using var factory = new ApiFactory(
+            store,
+            environment: "Production",
+            settings: new Dictionary<string, string>
+            {
+                ["Api:RateLimitPermits"] = "3",
+                ["Api:RateLimitWindowSeconds"] = "60",
+            },
+            clientRole: Roles.QualityEngineer,
+            rateLimitClock: new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UnixEpoch));
+        using var client = factory.CreateClient();
+        var id = (await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Single(a => a.Rule == 1).Id;
+
+        for (var i = 0; i < 3; i++)
+        {
+            using var ok = await client.PostAsJsonAsync($"/api/v1/alerts/{id}/acknowledge", new { });
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+
+        using var limited = await client.PostAsJsonAsync($"/api/v1/alerts/{id}/acknowledge", new { });
+        Assert.Equal((HttpStatusCode)429, limited.StatusCode);
+        Assert.Equal("application/problem+json", limited.Content.Headers.ContentType?.MediaType);
+        Assert.False(string.IsNullOrEmpty(limited.Headers.GetValues("Retry-After").Single()));
+        var problem = await limited.Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(429, problem.GetProperty("status").GetInt32());
+    }
 }

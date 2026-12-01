@@ -55,6 +55,17 @@ namespace ShopFloorQc.Storage.Postgres.Migrations
                 column: "violation_id",
                 unique: true);
 
+            migrationBuilder.CreateIndex(
+                name: "ix_alerts_raised_at_id",
+                table: "alerts",
+                columns: new[] { "raised_at", "id" },
+                descending: new[] { true, true });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_alerts_device_raised_at",
+                table: "alerts",
+                columns: new[] { "device", "raised_at" });
+
             // One-off backfill: an open alert for every existing violation. Rule 1 is High; rules 2-4 are Medium (#10).
             migrationBuilder.Sql(
                 """

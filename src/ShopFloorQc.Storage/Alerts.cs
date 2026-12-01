@@ -43,12 +43,20 @@ public static class AlertFieldLimits
     /// <summary>Maximum length of the stored acknowledger identity (token issuer + subject).</summary>
     public const int AcknowledgedByMaxLength = 512;
 
-    /// <summary>Trim a note; empty becomes null. Throws when longer than <see cref="NoteMaxLength"/>.</summary>
+    /// <summary>
+    /// Trim a note; empty becomes null. Throws when longer than <see cref="NoteMaxLength"/>, or when the note contains
+    /// a control character other than tab/CR/LF, or a bidirectional override (U+202A–U+202E, U+2066–U+2069).
+    /// </summary>
     public static string? NormalizeNote(string? note)
     {
         if (note is null)
         {
             return null;
+        }
+
+        if (ContainsDisallowedCharacters(note))
+        {
+            throw new ArgumentException("Must not contain control or bidirectional override characters.", nameof(note));
         }
 
         var trimmed = note.Trim();
@@ -63,6 +71,40 @@ public static class AlertFieldLimits
         }
 
         return trimmed;
+    }
+
+    /// <summary>
+    /// True when <paramref name="value"/> contains a C0/C1 control other than tab, CR or LF, DEL, or a bidirectional
+    /// override character.
+    /// </summary>
+    public static bool ContainsDisallowedCharacters(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        foreach (var c in value)
+        {
+            if (c is '\t' or '\n' or '\r')
+            {
+                continue;
+            }
+
+            if (c < 0x20 || c is '\u007F' || (c >= 0x80 && c <= 0x9F) ||
+                (c is >= '\u202A' and <= '\u202E') || (c is >= '\u2066' and <= '\u2069'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Truncate a timestamp to microsecond precision (PostgreSQL <c>timestamptz</c>) so the value stored and the value
+    /// returned on the first acknowledgement are the same.
+    /// </summary>
+    public static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value)
+    {
+        var utc = value.ToUniversalTime();
+        return new DateTimeOffset(utc.Ticks - (utc.Ticks % 10), TimeSpan.Zero);
     }
 }
 

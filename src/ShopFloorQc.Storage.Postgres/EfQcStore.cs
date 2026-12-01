@@ -282,7 +282,7 @@ public sealed class EfQcStore(IDbContextFactory<QcDbContext> contextFactory) : I
         }
 
         note = AlertFieldLimits.NormalizeNote(note);
-        var at = acknowledgedAt.ToUniversalTime();
+        var at = AlertFieldLimits.TruncateToMicroseconds(acknowledgedAt);
         var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {

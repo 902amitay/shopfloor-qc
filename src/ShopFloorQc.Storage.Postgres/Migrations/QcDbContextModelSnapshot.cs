@@ -100,6 +100,13 @@ namespace ShopFloorQc.Storage.Postgres.Migrations
                     b.HasIndex("State", "RaisedAt")
                         .HasDatabaseName("ix_alerts_state_raised_at");
 
+                    b.HasIndex("RaisedAt", "Id")
+                        .IsDescending()
+                        .HasDatabaseName("ix_alerts_raised_at_id");
+
+                    b.HasIndex("Device", "RaisedAt")
+                        .HasDatabaseName("ix_alerts_device_raised_at");
+
                     b.ToTable("alerts", null, t =>
                         {
                             t.HasCheckConstraint("ck_alerts_rule", "rule BETWEEN 1 AND 4");

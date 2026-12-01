@@ -95,6 +95,8 @@ public sealed class QcDbContext(DbContextOptions<QcDbContext> options) : DbConte
             e.Property(x => x.AcknowledgedAt).HasColumnName("acknowledged_at");
             e.Property(x => x.Note).HasColumnName("note").HasMaxLength(AlertFieldLimits.NoteMaxLength);
             e.HasIndex(x => new { x.State, x.RaisedAt }).HasDatabaseName("ix_alerts_state_raised_at");
+            e.HasIndex(x => new { x.RaisedAt, x.Id }).IsDescending().HasDatabaseName("ix_alerts_raised_at_id");
+            e.HasIndex(x => new { x.Device, x.RaisedAt }).HasDatabaseName("ix_alerts_device_raised_at");
             // xmin is a PostgreSQL system column; it is not created by the migration.
             e.Property(x => x.Xmin).HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
         });

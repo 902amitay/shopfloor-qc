@@ -203,6 +203,7 @@ public sealed class InMemoryQcStore : IQcStore
         }
 
         note = AlertFieldLimits.NormalizeNote(note);
+        acknowledgedAt = AlertFieldLimits.TruncateToMicroseconds(acknowledgedAt);
         lock (_gate)
         {
             var index = _alerts.FindIndex(a => a.Id == id);

@@ -28,6 +28,39 @@ public class AlertRulesTests
     }
 
     [Fact]
+    public void NormalizeNote_RejectsControlAndBidiCharacters_AllowsTabCrLf()
+    {
+        Assert.Equal("ok\tline", AlertFieldLimits.NormalizeNote("ok\tline"));
+        Assert.Equal("a\r\nb", AlertFieldLimits.NormalizeNote("a\r\nb"));
+        foreach (var note in new[]
+        {
+            "abc\0def",
+            "\0",
+            "bell\u0007here",
+            "esc\u001b",
+            "del\u007f",
+            "c1\u0085",
+            "bidi\u202e",
+            "lri\u2066",
+            "rlo\u202ehidden",
+        })
+        {
+            var ex = Assert.Throws<ArgumentException>(() => AlertFieldLimits.NormalizeNote(note));
+            Assert.Equal("note", ex.ParamName);
+        }
+    }
+
+    [Fact]
+    public void TruncateToMicroseconds_DropsSubMicrosecondTicks()
+    {
+        var value = new DateTimeOffset(2026, 12, 1, 13, 20, 58, 198, TimeSpan.Zero).AddTicks(1);
+        var truncated = AlertFieldLimits.TruncateToMicroseconds(value);
+        Assert.Equal(0, truncated.Ticks % 10);
+        Assert.Equal(value.Ticks - 1, truncated.Ticks);
+        Assert.Equal(truncated, AlertFieldLimits.TruncateToMicroseconds(truncated));
+    }
+
+    [Fact]
     public void AlertStates_AreExactAndCaseSensitive()
     {
         Assert.True(AlertStates.IsDefined(AlertStates.Open));

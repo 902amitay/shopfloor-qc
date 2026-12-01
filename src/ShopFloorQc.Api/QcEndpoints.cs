@@ -169,6 +169,13 @@ public static class QcEndpoints
             return TypedResults.ValidationProblem(missing.AsDictionary());
         }
 
+        if (acknowledgedBy.Length > AlertFieldLimits.AcknowledgedByMaxLength)
+        {
+            var tooLong = new QueryValidation.Errors();
+            tooLong.Add("acknowledgedBy", $"Must be at most {AlertFieldLimits.AcknowledgedByMaxLength} characters.");
+            return TypedResults.ValidationProblem(tooLong.AsDictionary());
+        }
+
         string? note;
         try
         {
@@ -186,7 +193,7 @@ public static class QcEndpoints
             return NotFound($"Alert '{id}' is unknown.");
         }
 
-        var result = await store.AcknowledgeAlertAsync(id, acknowledgedBy, note, time.GetUtcNow(), ct).ConfigureAwait(false);
+        var result = await store.AcknowledgeAlertAsync(id, acknowledgedBy, note, AlertFieldLimits.TruncateToMicroseconds(time.GetUtcNow()), ct).ConfigureAwait(false);
         return result.Status switch
         {
             AcknowledgeAlertStatus.NotFound => NotFound($"Alert '{id}' is unknown."),

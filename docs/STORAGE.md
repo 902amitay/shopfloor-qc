@@ -17,7 +17,7 @@ as `timestamptz` in UTC.
 |---|---|---|---|
 | `measurements` | `id` identity | device, characteristic, value, ts | `(device, characteristic, ts)` |
 | `violations` | `id` identity | device, characteristic, rule, value, ts | `(device, characteristic, ts)`, `(ts)`, `rule BETWEEN 1 AND 4` |
-| `alerts` | `id` identity | violation_id (unique FK to `violations`), device, characteristic, rule, severity, value, raised_at, state, acknowledged_by, acknowledged_at, note | `(state, raised_at)`, unique `violation_id`, `rule BETWEEN 1 AND 4`, `severity IN ('High','Medium')`, `state IN ('Open','Acknowledged')`; PostgreSQL `xmin` is the concurrency token. `AlertAcknowledge` backfills an open alert for each existing violation. Severity is High for rule 1 and Medium for rules 2-4 (#10) |
+| `alerts` | `id` identity | violation_id (unique FK to `violations`), device, characteristic, rule, severity, value, raised_at, state, acknowledged_by, acknowledged_at, note | `(state, raised_at)`, `(raised_at DESC, id DESC)`, `(device, raised_at)`, unique `violation_id`, `rule BETWEEN 1 AND 4`, `severity IN ('High','Medium')`, `state IN ('Open','Acknowledged')`; PostgreSQL `xmin` is the concurrency token. `AlertAcknowledge` backfills an open alert for each existing violation. Severity is High for rule 1 and Medium for rules 2-4 (#10) |
 | `spc_limits` | `(device, characteristic)` | center, sigma, ucl, lcl, mr_ucl, baseline_size, established_at | `sigma > 0` |
 | `device_status` | `device` | state, last_success, last_fresh_update, consecutive_failures, updated_at | - |
 
@@ -54,6 +54,20 @@ Storage__Provider=Postgres dotnet run --project src/ShopFloorQc.Api
 
 For a reviewed deployment, generate the SQL instead of migrating from the app:
 `dotnet ef migrations script --idempotent --project src/ShopFloorQc.Storage.Postgres`.
+
+### `AlertAcknowledge` (#16)
+
+Apply this migration together with the gateway (and API) that writes the alert in the same transaction as the
+violation. An older gateway running against the new schema can still insert a `violations` row and will not create a
+matching alert. The backfill (`INSERT … SELECT … WHERE NOT EXISTS`) is idempotent and can be re-run by hand as a
+reconcile step if that happens. Stop or upgrade the gateway before or at the same time as the migration.
+
+The migration runs in one transaction. Creating `alerts` with a foreign key takes `SHARE ROW EXCLUSIVE` on
+`violations`, which blocks concurrent violation inserts for the duration of the backfill (about 4.4 s per 500,000
+existing rows, roughly 1 s per 100,000). Reads are not blocked.
+
+The unique `violation_id` foreign key is `ON DELETE RESTRICT`, so a later retention job that deletes old violations
+(#42) must delete or reassign the related alerts first.
 
 Use a least-privilege database role for the hosts (DML on these five tables; DDL only for the role that runs migrations); tracked in #43.
 

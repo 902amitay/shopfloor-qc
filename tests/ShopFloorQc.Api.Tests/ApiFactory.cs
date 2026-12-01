@@ -22,7 +22,8 @@ public sealed class ApiFactory(
     string? clientRole = ApiAuthentication.Roles.Viewer,
     bool configureAuth = true,
     TimeProvider? rateLimitClock = null,
-    System.Net.IPAddress? remoteAddress = null) : WebApplicationFactory<Program>
+    System.Net.IPAddress? remoteAddress = null,
+    TimeProvider? clock = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -44,6 +45,15 @@ public sealed class ApiFactory(
         {
             services.RemoveAll<IQcStore>();
             services.AddSingleton(store);
+            if (clock is not null)
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton(clock);
+                if (rateLimitClock is null)
+                {
+                    services.AddKeyedSingleton(ApiProtection.RateLimitPolicy, clock);
+                }
+            }
             if (rateLimitClock is not null)
             {
                 services.RemoveAllKeyed<TimeProvider>(ApiProtection.RateLimitPolicy);
