@@ -11,6 +11,14 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:5080',
         changeOrigin: true,
+        // Clear forwarded headers so a client-supplied value is not passed through; the API does not trust them.
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            proxyReq.removeHeader('x-forwarded-for')
+            proxyReq.removeHeader('x-real-ip')
+            proxyReq.removeHeader('forwarded')
+          })
+        },
       },
     },
   },

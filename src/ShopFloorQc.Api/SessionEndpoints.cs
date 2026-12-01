@@ -89,6 +89,11 @@ public static class SessionEndpoints
             return TypedResults.Problem("The access token is invalid.", statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized");
         }
 
+        if (!SessionSecurity.TryGetIdentity(result, out _, out _))
+        {
+            return TypedResults.Problem("The access token is invalid.", statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized");
+        }
+
         var issued = security.Issue(result, options, clock);
         http.Response.Cookies.Append(
             SessionOptions.SessionCookieName,
@@ -148,5 +153,5 @@ public static class SessionEndpoints
 /// <summary>Body of <c>POST /api/v1/session</c>. The token is not returned and is never stored by the dashboard script.</summary>
 public sealed record SessionLoginRequest(string? Token);
 
-/// <summary>Session status. <see cref="CsrfToken"/> is only set when a new session is created; the JWT is never included.</summary>
+/// <summary>Session status. <see cref="CsrfToken"/> is set for a cookie-authenticated session (including after reload); the JWT is never included.</summary>
 public sealed record SessionDto(bool Authenticated, string? Role, DateTimeOffset? ExpiresAt, string? CsrfToken);

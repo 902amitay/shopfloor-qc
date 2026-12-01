@@ -7,15 +7,20 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 - Dashboard same-origin session (#20): nginx (compose) and the Vite dev server proxy `/api/` to the API; a
   Development (or explicitly configured) `POST /api/v1/session` exchanges a JWT for an HttpOnly `SameSite=Strict`
-  session cookie, plus a CSRF cookie bound to that session (HMAC of the session JWT). The issued session token
-  lasts at most 15 minutes (`Authentication:Session:LifetimeMinutes`, default 15, rejected above 15). Logout
-  clears both cookies; there is no server-side revocation, so a copied token stays valid until its expiry.
-  `GET /api/v1/session` returns the CSRF token for a session cookie so the dashboard can recover it after a
-  reload (the CSRF cookie is `Path=/api` and is not visible to a page at `/`). The API accepts the Bearer header
-  or the session cookie through the same JWT validation, policies and rate-limit partition (issuer + subject).
+  session cookie, plus a CSRF cookie bound to that session (HMAC-SHA256 of a domain-separated message with an
+  HKDF-derived key). The issued session token lasts at most 15 minutes (`Authentication:Session:LifetimeMinutes`,
+  default 15, rejected above 15). Any JWT presented in the session cookie (not only login-issued tokens) is
+  rejected if it has no `exp` or `iat`, if `exp - iat` exceeds that cap, or if `exp` is later than now plus the cap
+  and the 30-second JWT clock skew; the Bearer path does not apply those extra checks. Session and Bearer both
+  require a non-empty issuer and subject (no anonymous identity). Logout clears both cookies; there is no
+  server-side revocation, so a copied token stays valid until its expiry. `GET /api/v1/session` returns the CSRF
+  token when the request authenticates with the session cookie so the dashboard can recover it after a reload
+  (the CSRF cookie is `Path=/api` and is not visible to a page at `/`). The API accepts the Bearer header or,
+  when token-exchange login is enabled, the session cookie through the same JWT validation, policies and
+  rate-limit partition (issuer + subject). When login is off, the session cookie is ignored (fail closed).
   Cookie-authenticated mutations require `X-CSRF-Token` and an allowed Origin or `Sec-Fetch-Site: same-origin`;
   Bearer-header requests are exempt. Token-exchange login is off unless `Authentication:Session:AllowSessionLogin`
-  is set. Non-Secure cookies (`CookieSecure=false`) are allowed only in Development, or in the local compose
+  is set. The dashboard proxy clears `X-Forwarded-For`, `X-Real-IP` and `Forwarded`. Non-Secure cookies (`CookieSecure=false`) are allowed only in Development, or in the local compose
   `Demo` environment with `AllowInsecureCookies=true`; the API logs a warning and refuses to start if that
   combination is used in Production or Staging. The dashboard CSP is unchanged; the auth client never stores
   tokens in web storage. OIDC sign-in remains a follow-up.

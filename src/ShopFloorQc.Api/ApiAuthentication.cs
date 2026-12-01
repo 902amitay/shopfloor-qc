@@ -13,6 +13,12 @@ public static class ApiAuthentication
     /// <summary>Configuration section read by the JwtBearer handler.</summary>
     public const string BearerSection = "Authentication:Schemes:Bearer";
 
+    /// <summary>Clock skew applied to JWT lifetime validation, and to the session-cookie expiry cap.</summary>
+    public static readonly TimeSpan TokenClockSkew = TimeSpan.FromSeconds(30);
+
+    /// <summary>HttpContext.Items key set when the credential was taken from the session cookie.</summary>
+    public const string SessionCookieItemKey = "ShopFloorQc.SessionCookie";
+
     /// <summary>Default algorithm with <c>SigningKeys</c> (symmetric; what <c>dotnet user-jwts</c> and <c>tools/dev-token.sh</c> sign with).</summary>
     public const string DefaultSymmetricAlgorithm = "HS256";
 
@@ -79,7 +85,7 @@ public static class ApiAuthentication
             // Only the configured signing algorithm(s) are accepted (no algorithm substitution).
             o.TokenValidationParameters.ValidAlgorithms = SigningAlgorithms(configuration.GetSection(BearerSection));
             o.IncludeErrorDetails = false; // no token validation details in WWW-Authenticate
-            o.TokenValidationParameters.ClockSkew = TimeSpan.FromSeconds(30);
+            o.TokenValidationParameters.ClockSkew = TokenClockSkew;
             o.TokenValidationParameters.RequireExpirationTime = true;
             o.TokenValidationParameters.RequireSignedTokens = true;
             o.TokenValidationParameters.ValidateIssuer = true;
@@ -102,10 +108,41 @@ public static class ApiAuthentication
                     return;
                 }
 
+                // Cookie authentication is tied to token-exchange login: when it is off, a cookie is ignored
+                // (fail closed; protected endpoints return 401).
+                var session = context.HttpContext.RequestServices
+                    .GetRequiredService<Microsoft.Extensions.Options.IOptions<SessionOptions>>().Value;
+                if (!SessionOptions.SessionLoginEnabled(session))
+                {
+                    return;
+                }
+
                 if (context.Request.Cookies.TryGetValue(SessionOptions.SessionCookieName, out var cookie)
                     && !string.IsNullOrEmpty(cookie))
                 {
                     context.Token = cookie;
+                    context.HttpContext.Items[SessionCookieItemKey] = true;
+                }
+            };
+            var previousValidated = o.Events.OnTokenValidated;
+            o.Events.OnTokenValidated = async context =>
+            {
+                if (previousValidated is not null)
+                {
+                    await previousValidated(context).ConfigureAwait(false);
+                }
+
+                if (!context.HttpContext.Items.ContainsKey(SessionCookieItemKey) || context.SecurityToken is null)
+                {
+                    return;
+                }
+
+                var session = context.HttpContext.RequestServices
+                    .GetRequiredService<Microsoft.Extensions.Options.IOptions<SessionOptions>>().Value;
+                var clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+                if (!SessionSecurity.CookieTokenIsAcceptable(context.SecurityToken, context.Principal, session, clock, TokenClockSkew))
+                {
+                    context.Fail("The session cookie is not acceptable.");
                 }
             };
         });
@@ -215,7 +252,7 @@ public static class ApiAuthentication
         return problems;
     }
 
-    private static List<string> Values(IConfiguration section, string single, string list)
+    internal static List<string> Values(IConfiguration section, string single, string list)
     {
         var values = section.GetSection(list).GetChildren().Select(c => c.Value).ToList();
         values.Add(section[single]);

@@ -6,7 +6,7 @@ the API reads the PostgreSQL database the gateway writes ([STORAGE.md](STORAGE.m
 `InMemoryQcStore`, which only has data in tests.
 
 Base path `/api/v1`. Every `/api/v1` QC endpoint requires a JWT with a read role, as an `Authorization: Bearer`
-header or an HttpOnly session cookie (see [Authentication](#authentication)). JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 9457 problem details
+header or, when token-exchange login is enabled, an HttpOnly session cookie (see [Authentication](#authentication)). JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 9457 problem details
 (`application/problem+json`); validation errors carry an `errors` object keyed by parameter.
 
 | Method | Path | Query | Returns |
@@ -18,9 +18,9 @@ header or an HttpOnly session cookie (see [Authentication](#authentication)). JS
 | GET | `/api/v1/violations` | `device`, `characteristic` (requires `device`), `from`, `to`, `limit` (1-1000, default 100) | Stored rule violations, newest first |
 | GET | `/api/v1/alerts` | `state` (`Open` or `Acknowledged`), `device`, `from`, `to`, `limit` (1-1000, default 100) | Alerts raised from rule violations, newest first. `severity` is High for Western Electric rule 1 and Medium for rules 2-4 (a product choice, configurable later with #10) |
 | POST | `/api/v1/alerts/{id}/acknowledge` | JSON body `{ "note": "..." }` (`note` optional, max 500 characters counted as UTF-16 code units (the same measure as .NET `string.Length`); tab, CR and LF are allowed; other control characters and bidirectional overrides are rejected) | Acknowledge an alert (`QualityEngineer` or `Admin`). Idempotent: a second acknowledgement returns 200 with the original acknowledger, time and note. `acknowledgedBy` is the token's issuer and subject (`issuer|subject`), never a field on the body; 400 if that value is longer than 512 characters. `acknowledgedAt` is stored at microsecond precision. 400 if the note is too long or contains a disallowed character, 404 if the id is unknown, 409 on a concurrent update |
-| POST | `/api/v1/session` | JSON body `{ "token": "<jwt>" }` | Exchange a JWT for a short-lived HttpOnly session cookie (at most 15 minutes) and a CSRF token bound to that session. Enabled in Development (`appsettings.Development.json`) and when `Authentication:Session:AllowSessionLogin` is true; otherwise 404. 401 if the token is invalid, 403 if the Origin is not allowed. The response body never includes the JWT. Anonymous; rate limited. |
+| POST | `/api/v1/session` | JSON body `{ "token": "<jwt>" }` | Exchange a JWT for a short-lived HttpOnly session cookie (at most 15 minutes) and a CSRF token bound to that session. Enabled in Development (`appsettings.Development.json`) and when `Authentication:Session:AllowSessionLogin` is true; otherwise 404. 401 if the token is invalid or has a missing, empty or whitespace issuer or subject (there is no anonymous identity). 403 if the Origin is not allowed. The response body never includes the JWT. Anonymous; rate limited. |
 | POST | `/api/v1/session/logout` | - | Clears the session and CSRF cookies. Does not revoke the session token or the original JWT; both stay valid until their expiry. When a session cookie is present, the CSRF header and Origin check are required. Anonymous. |
-| GET | `/api/v1/session` | - | `{ "authenticated", "role", "expiresAt", "csrfToken" }` from the cookie or bearer credential. `csrfToken` is set when a session cookie is present, so the dashboard can recover it after a reload. Never returns the JWT. Anonymous. |
+| GET | `/api/v1/session` | - | `{ "authenticated", "role", "expiresAt", "csrfToken" }` from the cookie or bearer credential. `csrfToken` is set only when the request authenticates with the session cookie (not when a Bearer header is present), so the dashboard can recover it after a reload. Never returns the JWT. Anonymous. |
 | GET | `/health` | - | Readiness (store ping): `Healthy` 200 / `Unhealthy` 503, status text only; anonymous |
 | GET | `/health/live` | - | Liveness: 200 while the process runs; anonymous |
 | GET | `/openapi/v1.json` | - | OpenAPI 3 document with a `Bearer` (JWT) security scheme; only in Development (anonymous) or with `Api:ExposeOpenApi=true` (token required) |
@@ -35,7 +35,9 @@ gateway has not frozen a baseline yet, not a Phase II test.
 
 JWT credentials (#20), validated by ASP.NET Core's `JwtBearer` handler (`Microsoft.AspNetCore.Authentication.JwtBearer`
 10.0.15, MIT). The same validation, role policies and rate-limit partition (issuer + subject) apply whether the JWT
-arrives as an `Authorization: Bearer` header or in the HttpOnly `sfqc.session` cookie. OIDC sign-in remains a follow-up
+arrives as an `Authorization: Bearer` header or in the HttpOnly `sfqc.session` cookie. Cookie authentication is used
+only when token-exchange login is enabled; otherwise the cookie is ignored (fail closed). Session and Bearer both
+require a non-empty issuer and subject (no anonymous identity). OIDC sign-in remains a follow-up
 to #20; this slice adds a same-origin dashboard session, not an identity provider.
 
 ### Session cookie (dashboard)
@@ -47,10 +49,12 @@ put tokens in `localStorage` or `sessionStorage`.
 - `POST /api/v1/session` with `{ "token": "<jwt>" }` validates the JWT and issues a **new** session JWT (same
   identity, expiry `min(original exp, now + LifetimeMinutes)`). It sets `sfqc.session` (HttpOnly, host-only,
   `Path=/api`, `SameSite=Strict`, lifetime matched to that expiry) and `sfqc.csrf` (not HttpOnly, same scope and
-  lifetime, HMAC-bound to the session JWT). The body returns `csrfToken` and expiry and never includes either JWT.
+  lifetime, HMAC-bound to the session JWT with an HKDF-derived key). The body returns `csrfToken` and expiry and never includes either JWT.
   `LifetimeMinutes` defaults to 15 and the API refuses to start if it is set outside 1–15. Token-exchange login is
   **off by default**. It is on in Development and in the compose demo (`AllowSessionLogin=true`). In Production it
-  stays disabled unless that flag is set explicitly.
+  stays disabled unless that flag is set explicitly. Cookie authentication is tied to that flag: when login is off,
+  `sfqc.session` is ignored and a valid-looking cookie does not authenticate (protected endpoints return 401). Bearer
+  headers are unchanged.
 - Cookie Secure flag: when `CookieSecure` is unset, cookies are Secure outside Development and not Secure in
   Development (local HTTP). `CookieSecure=false` in any non-Development environment is a startup failure, except
   the local compose demo, which runs as `ASPNETCORE_ENVIRONMENT=Demo` (not Development and not Production) with
@@ -58,19 +62,25 @@ put tokens in `localStorage` or `sessionStorage`.
   not Secure. Production and Staging refuse this combination even if the compose flags are copied. A production
   deployment should use OIDC instead of this exchange and should keep `Secure` cookies on TLS.
 - Cookie-authenticated state-changing requests (anything other than GET/HEAD/OPTIONS/TRACE) must send
-  `X-CSRF-Token` matching `sfqc.csrf` (fixed-time compare), that value must be the HMAC of the session JWT, and
+  `X-CSRF-Token` matching `sfqc.csrf` (fixed-time compare), that value must be the HMAC-SHA256 of `SFQC-CSRF-v1|` plus the session JWT using an HKDF-SHA256-derived key (info `SFQC-CSRF-v1`), and
   the request must be same-origin (`Sec-Fetch-Site: same-origin`) or carry an `Origin` listed in
   `Authentication:Session:AllowedOrigins`. A matching CSRF pair that is not bound to this session is rejected.
   A missing or `cross-site` Origin fails closed. Bearer-header requests are exempt from CSRF: the browser does not
   attach `Authorization` automatically, so a cross-site form cannot forge that credential. A dummy Bearer header
   is not allowed to fall back to the cookie on the same request.
-- `GET /api/v1/session` returns the bound CSRF token when a session cookie is present. The dashboard uses this
-  after a page reload: the CSRF cookie is `Path=/api`, so a page at `/` cannot read it from `document.cookie`.
+- Any JWT presented in `sfqc.session` (not only tokens issued by login) is rejected with 401 if it has no `exp` or
+  no `iat`, if `exp - iat` is longer than `LifetimeMinutes`, or if `exp` is later than now plus `LifetimeMinutes`
+  plus the same 30-second clock skew used for JWT lifetime validation (`ApiAuthentication.TokenClockSkew`). Those
+  extra cap checks are not applied to the Bearer header path. A cookie token without a non-empty issuer or subject is
+  also rejected; there is no anonymous identity.
+- `GET /api/v1/session` returns the bound CSRF token only when the request authenticates with the session cookie (not
+  when a Bearer header is also present). The dashboard uses this after a page reload: the CSRF cookie is `Path=/api`,
+  so a page at `/` cannot read it from `document.cookie`.
 - `POST /api/v1/session/logout` clears both cookies. It does **not** revoke tokens: the session JWT and the
   original access token stay valid until their expiry (keep session lifetimes short; revocation is tracked in
-  #64). Login overwrites any previous session (no session id is accepted from the client, which avoids a typical
+  [#64](https://github.com/902amitay/shopfloor-qc/issues/64)). Login overwrites any previous session (no session id is accepted from the client, which avoids a typical
   session-fixation bind).
-- The API does not trust `X-Forwarded-For`, `X-Real-IP` or `Forwarded`. The dashboard proxy does not set them.
+- The API does not trust `X-Forwarded-For`, `X-Real-IP` or `Forwarded`. The dashboard proxy (nginx and the Vite dev server) clears those headers so a client-supplied value is not passed through.
   The proxy sends `Host: api`, which is already in `AllowedHosts`. Rate limits for anonymous traffic behind the
   proxy still see the proxy address; authenticated traffic is partitioned by issuer + subject.
 

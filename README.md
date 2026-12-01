@@ -28,7 +28,7 @@ chart state to a **React dashboard**.
 
 > [!NOTE]
 > ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design.
-> The Web API requires JWT credentials (Bearer or an HttpOnly session cookie) with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
+> The Web API requires JWT credentials (Bearer or, when token-exchange login is enabled, an HttpOnly session cookie) with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
 > and applies per-client rate limits and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41));
 > keep it on loopback or a trusted network until it has been reviewed for wider exposure. See [Roadmap](#roadmap).
 
@@ -301,7 +301,7 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | GET | `/health`, `/health/live` | Readiness and liveness (anonymous, status only) |
 
 Every `/api/v1` QC read endpoint requires a JWT with a read role (`Viewer`, `QualityEngineer` or `Admin`), as a Bearer
-header or an HttpOnly session cookie. Acknowledging an alert requires `QualityEngineer` or `Admin`; cookie-authenticated
+header or, when token-exchange login is enabled, an HttpOnly session cookie. Acknowledging an alert requires `QualityEngineer` or `Admin`; cookie-authenticated
 mutations also need a CSRF token and an allowed Origin. Missing or invalid tokens get 401, valid tokens without a read
 role get 403, both as problem details. Clients over the rate limit get 429 with `Retry-After`; requests that exceed the
 timeout get 504.
@@ -314,9 +314,9 @@ Full reference with parameters and error responses: [docs/API.md](docs/API.md).
   QualityEngineer / Admin role policies; CSRF on cookie-authenticated mutations, bound to the session token; the
   API fails closed (refuses to start outside Development) without token-validation settings, and no signing key is
   committed. Session tokens last at most 15 minutes. Logout clears the cookies but does not revoke issued tokens;
-  they stay valid until expiry. Token-exchange login is off unless explicitly configured. Non-Secure session
+  they stay valid until expiry. Token-exchange login is off unless explicitly configured, and cookie authentication is off with it (a leftover session cookie does not authenticate). Non-Secure session
   cookies are allowed only in Development or the local compose `Demo` stack (`AllowInsecureCookies`); Production
-  and Staging refuse to start with `CookieSecure=false`. OIDC is still open in #20; token revocation is #64.
+  and Staging refuse to start with `CookieSecure=false`. OIDC is still open in #20; token revocation is [#64](https://github.com/902amitay/shopfloor-qc/issues/64).
 - **Rate limiting and timeouts.** Per-client sliding-window limits (429 with `Retry-After`) and per-request timeouts
   that cancel the database query (504); health endpoints are exempt.
 - **Loopback by default.** The API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if

@@ -250,6 +250,13 @@ jobs:
           # 404 if no alert exists yet, 200 if one was already written; CSRF must have passed (not 403).
           case "$ack_code" in 200|404) ;; *) echo "::error::acknowledge through proxy returned $ack_code"; exit 1;; esac
           echo "Dashboard proxy session login, GET /alerts and POST acknowledge (CSRF) OK"
+          expected_csp="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+          csp="$(curl -sSI http://127.0.0.1:5173/ | tr -d '\r' | awk -F': ' 'tolower($1)=="content-security-policy"{print $2}')"
+          if [ "$csp" != "$expected_csp" ]; then
+            echo "::error::dashboard CSP was [$csp], expected [$expected_csp]"
+            exit 1
+          fi
+          echo "Dashboard Content-Security-Policy exact match OK"
           # End to end: simulator -> gateway -> PostgreSQL -> API.
           auth=(-H "Authorization: Bearer $viewer")
           reached=0

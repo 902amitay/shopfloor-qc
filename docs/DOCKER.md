@@ -74,7 +74,7 @@ stack; a least-privilege role is tracked in #43.
   file sets it (`Api__AllowRemoteAccess=true`), because inside a container the API has to listen on all
   interfaces (`Urls=http://+:8080`) for the published port to reach it. `AllowedHosts` stays an explicit list
   (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The dashboard proxies `/api/` to the API with
-  `Host: api` and does not set `X-Forwarded-For`. The API requires a JWT (#20, Bearer or session cookie) and rate
+  `Host: api` and clears `X-Forwarded-For`, `X-Real-IP` and `Forwarded`. The API requires a JWT (#20, Bearer or session cookie) and rate
   limits per client (#41), but has no TLS: do not change the published address to `0.0.0.0` or put the stack on a
   shared network.
 - Rate limiting in compose: requests to the published port are forwarded by Docker (docker-proxy or NAT), so the API

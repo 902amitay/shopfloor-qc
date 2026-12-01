@@ -9,21 +9,31 @@ using JwtRegisteredClaimNames = Microsoft.IdentityModel.JsonWebTokens.JwtRegiste
 namespace ShopFloorQc.Api;
 
 /// <summary>
-/// Issues short-lived session JWTs and binds the CSRF token to that JWT (HMAC of the cookie value with the
-/// signing key, domain-separated from token signatures).
+/// Issues short-lived session JWTs and binds the CSRF token to that JWT (HMAC of the cookie value with an
+/// HKDF-derived key, domain-separated from token signatures).
 /// </summary>
 public sealed class SessionSecurity
 {
-    private const string CsrfInfo = "SFQC-CSRF-v1|";
+    /// <summary>HKDF info used to derive the CSRF HMAC key from the signing key.</summary>
+    public const string CsrfHkdfInfo = "SFQC-CSRF-v1";
+
+    /// <summary>Prefix of the HMAC message, so a JWT signing input (which starts with "eyJ") cannot collide.</summary>
+    public const string CsrfMessagePrefix = "SFQC-CSRF-v1|";
 
     private readonly byte[]? _csrfKey;
     private readonly SigningCredentials? _credentials;
+    private readonly string? _audience;
 
     /// <summary>Build from the configured bearer signing key (the first symmetric key of at least 32 bytes).</summary>
-    public SessionSecurity(byte[]? hmacKey, SigningCredentials? credentials)
+    public SessionSecurity(byte[]? hmacKey, SigningCredentials? credentials, string? audience = null)
     {
-        _csrfKey = hmacKey is { Length: >= ApiAuthentication.MinSymmetricKeyBytes } ? hmacKey : null;
+        if (hmacKey is { Length: >= ApiAuthentication.MinSymmetricKeyBytes })
+        {
+            _csrfKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, hmacKey, outputLength: 32, salt: null, info: Encoding.UTF8.GetBytes(CsrfHkdfInfo));
+        }
+
         _credentials = credentials;
+        _audience = string.IsNullOrWhiteSpace(audience) ? null : audience;
     }
 
     /// <summary>Whether a local symmetric key is available to issue session tokens and bind CSRF.</summary>
@@ -54,7 +64,8 @@ public sealed class SessionSecurity
             var algorithm = ApiAuthentication.SigningAlgorithms(bearer)
                 .FirstOrDefault(a => a.StartsWith("HS", StringComparison.Ordinal)) ?? ApiAuthentication.DefaultSymmetricAlgorithm;
             var credentials = new SigningCredentials(new SymmetricSecurityKey(bytes), AlgorithmToJws(algorithm));
-            return new SessionSecurity(bytes, credentials);
+            var audience = ApiAuthentication.Values(bearer, "ValidAudience", "ValidAudiences").FirstOrDefault();
+            return new SessionSecurity(bytes, credentials, audience);
         }
 
         return new SessionSecurity(null, null);
@@ -69,7 +80,7 @@ public sealed class SessionSecurity
             return string.Empty;
         }
 
-        var data = Encoding.UTF8.GetBytes(CsrfInfo + sessionJwt);
+        var data = Encoding.UTF8.GetBytes(CsrfMessagePrefix + sessionJwt);
         var mac = HMACSHA256.HashData(_csrfKey, data);
         CryptographicOperations.ZeroMemory(data);
         return Base64Url(mac);
@@ -101,18 +112,18 @@ public sealed class SessionSecurity
             expiresAt = now;
         }
 
+        if (!TryGetIdentity(validated, out var subject, out var issuer))
+        {
+            throw new InvalidOperationException("A session token requires a non-empty issuer and subject.");
+        }
+
         var identity = validated.ClaimsIdentity;
-        var subject = identity?.FindFirst("sub")?.Value
-            ?? identity?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? identity?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
-            ?? "anonymous";
         var roles = (identity?.FindAll(ClaimTypes.Role) ?? []).Concat(identity?.FindAll("role") ?? [])
             .Select(c => c.Value)
             .Where(v => !string.IsNullOrEmpty(v))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        var issuer = validated.SecurityToken.Issuer;
-        var audience = Audiences(validated.SecurityToken).FirstOrDefault() ?? string.Empty;
+        var audience = _audience ?? Audiences(validated.SecurityToken).FirstOrDefault() ?? string.Empty;
 
         var claims = new Dictionary<string, object> { ["sub"] = subject };
         if (roles.Length == 1)
@@ -152,6 +163,102 @@ public sealed class SessionSecurity
         var candidateBytes = Encoding.UTF8.GetBytes(candidate);
         return expectedBytes.Length == candidateBytes.Length
             && CryptographicOperations.FixedTimeEquals(expectedBytes, candidateBytes);
+    }
+
+    /// <summary>
+    /// Subject and issuer from a validated token. False when either is missing, empty or whitespace.
+    /// There is no fallback identity (no "anonymous").
+    /// </summary>
+    public static bool TryGetIdentity(TokenValidationResult validated, out string subject, out string issuer)
+    {
+        ArgumentNullException.ThrowIfNull(validated);
+        subject = "";
+        issuer = "";
+        var identity = validated.ClaimsIdentity;
+        var sub = identity?.FindFirst("sub")?.Value
+            ?? identity?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? identity?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+        if (string.IsNullOrWhiteSpace(sub))
+        {
+            return false;
+        }
+
+        var iss = validated.SecurityToken?.Issuer;
+        if (string.IsNullOrWhiteSpace(iss))
+        {
+            iss = identity?.FindFirst("iss")?.Value;
+        }
+
+        if (string.IsNullOrWhiteSpace(iss) || iss == ClaimsIdentity.DefaultIssuer)
+        {
+            return false;
+        }
+
+        subject = sub;
+        issuer = iss;
+        return true;
+    }
+
+    /// <summary>
+    /// Extra rules for a JWT presented as the session cookie (not as a Bearer header). Rejects a missing <c>exp</c>
+    /// or <c>iat</c>, a lifetime (<c>exp - iat</c>) longer than <see cref="SessionOptions.LifetimeMinutes"/>, or an
+    /// <c>exp</c> later than now plus that cap (plus the same clock skew used for JWT validation,
+    /// <see cref="ApiAuthentication.TokenClockSkew"/>). Also requires a non-empty issuer and subject.
+    /// </summary>
+    public static bool CookieTokenIsAcceptable(
+        SecurityToken token,
+        ClaimsPrincipal? user,
+        SessionOptions options,
+        TimeProvider clock,
+        TimeSpan clockSkew)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(clock);
+        if (!HasClaim(token, "exp") || !HasClaim(token, "iat"))
+        {
+            return false;
+        }
+
+        var exp = new DateTimeOffset(DateTime.SpecifyKind(token.ValidTo, DateTimeKind.Utc));
+        var iat = IssuedAt(token);
+        if (iat is null)
+        {
+            return false;
+        }
+
+        var cap = TimeSpan.FromMinutes(options.LifetimeMinutes);
+        if (exp - iat.Value > cap)
+        {
+            return false;
+        }
+
+        if (exp > clock.GetUtcNow() + cap + clockSkew)
+        {
+            return false;
+        }
+
+        var subject = user?.FindFirst("sub")?.Value ?? user?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var issuer = token.Issuer;
+        if (string.IsNullOrWhiteSpace(issuer))
+        {
+            issuer = user?.FindFirst("iss")?.Value;
+        }
+
+        return !string.IsNullOrWhiteSpace(subject) && !string.IsNullOrWhiteSpace(issuer) && issuer != ClaimsIdentity.DefaultIssuer;
+    }
+
+    private static bool HasClaim(SecurityToken token, string name) =>
+        token is JsonWebToken jwt && jwt.TryGetClaim(name, out var claim) && !string.IsNullOrWhiteSpace(claim.Value);
+
+    private static DateTimeOffset? IssuedAt(SecurityToken token)
+    {
+        if (token is JsonWebToken jwt && jwt.TryGetClaim("iat", out var claim) && long.TryParse(claim.Value, out var seconds))
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(seconds);
+        }
+
+        return null;
     }
 
     private static DateTimeOffset? OriginalExpiry(SecurityToken token)
