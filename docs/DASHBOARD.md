@@ -36,7 +36,7 @@ token's issuer and subject.
   idempotent, so if someone else got there first the page shows the original acknowledger, time and note.
 - **Errors**: 401 returns to sign-in, 400 shows the API's messages (note errors beside the field), 403 explains
   that the role or CSRF check refused the request, 404 refreshes the list, 409 offers a retry, 429 shows the
-  `Retry-After` seconds, and network errors keep the last list on screen. Results and errors are announced in
+  `Retry-After` seconds, and network errors (including a 502, 503 or 504 from the proxy, with or without a JSON body) keep the last list on screen and use the same “could not be reached” message. Results and errors are announced in
   `aria-live` / `role="alert"` regions, the form is keyboard operable (Escape closes it and focus returns to the button).
 - **Rendering**: notes, device names and every other server value are rendered as React text nodes. The code never
   uses `dangerouslySetInnerHTML`, and tests check that markup in a note stays text.

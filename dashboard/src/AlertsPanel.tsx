@@ -130,15 +130,27 @@ export default function AlertsPanel({ api, role, onUnauthorized, pollIntervalMs 
     const counter = requestId
     // Deferred by a tick so a StrictMode remount does not send the first request twice.
     const first = setTimeout(() => void load(), 0)
+    const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
     const timer = pollIntervalMs > 0 ? setInterval(() => {
-      if (typeof document === 'undefined' || !document.hidden) {
+      if (visible()) {
         void load()
       }
     }, pollIntervalMs) : null
+    const onVisibility = () => {
+      if (pollIntervalMs > 0 && visible()) {
+        void load()
+      }
+    }
+    if (pollIntervalMs > 0 && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility)
+    }
     return () => {
       clearTimeout(first)
       if (timer !== null) {
         clearInterval(timer)
+      }
+      if (pollIntervalMs > 0 && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility)
       }
       counter.current++
     }

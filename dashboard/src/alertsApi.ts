@@ -162,6 +162,11 @@ async function toApiError(response: Response): Promise<ApiError> {
       return new ApiError('conflict', status, 'The alert was updated by another request.', extra)
     case 429:
       return new ApiError('rateLimited', status, 'Too many requests.', { ...extra, retryAfterSeconds: parseRetryAfter(response) })
+    case 502:
+    case 503:
+    case 504:
+      // nginx (or another proxy) is up but the API is not: same user-facing case as a network failure.
+      return new ApiError('network', status, 'The server could not be reached.', extra)
     default:
       return new ApiError('server', status, `The server returned an error (${status}).`, extra)
   }
