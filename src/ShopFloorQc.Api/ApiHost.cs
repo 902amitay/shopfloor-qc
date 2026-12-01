@@ -61,7 +61,11 @@ public static class ApiHost
         ArgumentNullException.ThrowIfNull(app);
         var sessionOptions = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SessionOptions>>().Value;
         SessionOptions.EnsureValid(sessionOptions, app.Environment, app.Logger);
-        if (SessionOptions.SessionLoginEnabled(sessionOptions) && !app.Services.GetRequiredService<SessionSecurity>().CanIssue)
+        // In Development an unconfigured API must still start (protected endpoints return 401). Outside
+        // Development, token-exchange login needs a local symmetric key to issue the short-lived session JWT.
+        if (SessionOptions.SessionLoginEnabled(sessionOptions)
+            && !app.Services.GetRequiredService<SessionSecurity>().CanIssue
+            && !app.Environment.IsDevelopment())
         {
             throw new InvalidOperationException(
                 "Refusing to start: token-exchange login is enabled but no local symmetric SigningKey is configured, so a session token cannot be issued.");

@@ -53,6 +53,14 @@ public static class SessionEndpoints
             return TypedResults.Problem("Token-exchange login is disabled.", statusCode: StatusCodes.Status404NotFound, title: "Not found");
         }
 
+        if (!security.CanIssue)
+        {
+            return TypedResults.Problem(
+                "Token-exchange login cannot issue a session token because no local symmetric SigningKey is configured.",
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Service unavailable");
+        }
+
         if (!SessionCsrf.LoginOriginIsAllowed(http.Request, options, environment))
         {
             return TypedResults.Problem("The request origin is not allowed to create a session.", statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
