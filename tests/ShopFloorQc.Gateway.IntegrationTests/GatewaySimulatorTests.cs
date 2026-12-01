@@ -11,7 +11,7 @@ namespace ShopFloorQc.Gateway.IntegrationTests;
 
 public class GatewaySimulatorTests
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Timeout = HangGuard.Timeout;
 
     private static DeviceOptions DeviceFor(SimulatedDevice sim, string name, int registers = 3) => new()
     {

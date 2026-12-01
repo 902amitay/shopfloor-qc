@@ -10,7 +10,7 @@ namespace ShopFloorQc.Gateway.IntegrationTests;
 /// </summary>
 internal sealed class SteppedTimeProvider : TimeProvider, IDisposable
 {
-    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Deadline = HangGuard.Timeout;
 
     private readonly FakeTimeProvider _fake = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly List<Timer> _pending = new();

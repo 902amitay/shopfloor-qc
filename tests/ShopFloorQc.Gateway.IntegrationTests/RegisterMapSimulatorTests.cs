@@ -15,7 +15,7 @@ public class RegisterMapSimulatorTests
         var channel = new MeasurementChannel(100);
         using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(HangGuard.Timeout);
         Assert.True(await poller.PollOnceAsync(cts.Token));
 
         var result = new Dictionary<string, Measurement>();
@@ -89,7 +89,7 @@ public class RegisterMapSimulatorTests
         var channel = new MeasurementChannel(100);
         using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(HangGuard.Timeout);
 
         Assert.Single(poller.Plan.Blocks); // counter and value in one FC04 request
         sim.SetRaw(SimulatedArea.Input, 1, 5);

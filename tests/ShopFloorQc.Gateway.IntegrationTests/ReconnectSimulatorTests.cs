@@ -11,7 +11,7 @@ namespace ShopFloorQc.Gateway.IntegrationTests;
 public class ReconnectSimulatorTests
 {
     // Overall liveness guard per test, not a threshold: on Windows every refused connect to an offline device takes ~2 s.
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan Timeout = HangGuard.Timeout;
 
     private static DeviceOptions Device(SimulatedDevice sim, string name) => new()
     {

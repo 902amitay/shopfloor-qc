@@ -31,7 +31,7 @@ public class StaleReadingSimulatorTests
         using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
         var generator = new MeasurementGenerator(nominal: 25.0, sigma: 0.05, seed: 3);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource(HangGuard.Timeout);
 
         for (var u = 0; u < Updates; u++)
         {

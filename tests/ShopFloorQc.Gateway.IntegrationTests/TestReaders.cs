@@ -14,3 +14,14 @@ internal static class TestReaders
     /// </summary>
     public static FluentModbusRegisterReader WithoutWallClockTimeout(DeviceOptions device) => new(device, new FakeTimeProvider());
 }
+
+/// <summary>Overall real-time limits for the simulator tests.</summary>
+internal static class HangGuard
+{
+    /// <summary>
+    /// Per-test real-time deadline. It only turns a genuine hang into a failure; no test compares elapsed real time
+    /// against it. It is generous because it is measured on the wall clock of a shared machine, where the whole test
+    /// process can be paused for tens of seconds (observed in the issue #44 stress runs on a loaded VM).
+    /// </summary>
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+}
