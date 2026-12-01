@@ -47,10 +47,35 @@ public class BackoffAndStatusTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new ExponentialBackoff(TimeSpan.Zero, TimeSpan.FromSeconds(1)));
     }
 
+    /// <summary>
+    /// Signals when the poller schedules a <see cref="Task.Delay(TimeSpan, TimeProvider, CancellationToken)"/>
+    /// (via <see cref="TimeProvider.CreateTimer"/>), so the test can advance the clock only after that timer is registered.
+    /// </summary>
+    private sealed class SignalingFakeTimeProvider : FakeTimeProvider, IDisposable
+    {
+        private readonly SemaphoreSlim _delayScheduled = new(0);
+
+        public SignalingFakeTimeProvider(DateTimeOffset start) : base(start)
+        {
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            _delayScheduled.Release();
+            return timer;
+        }
+
+        public async Task WaitForDelayAsync() =>
+            Assert.True(await _delayScheduled.WaitAsync(Wait), "poller did not schedule a delay in time");
+
+        public void Dispose() => _delayScheduled.Dispose();
+    }
+
     [Fact]
     public async Task Poller_BacksOffExponentially_ThenReturnsToPollInterval()
     {
-        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        using var time = new SignalingFakeTimeProvider(DateTimeOffset.UnixEpoch);
         using var reader = new FlakyReader(failures: 4, time);
         var device = new DeviceOptions { Name = "flaky", RegisterCount = 1, PollIntervalMs = 100, MaxBackoffMs = 500 };
         var status = new DeviceStatusTracker(time).For(device.Name);
@@ -63,6 +88,8 @@ public class BackoffAndStatusTests
         await reader.WaitForCallAsync();
         foreach (var ms in expected)
         {
+            // Advance only after Task.Delay has registered its timer; advancing earlier is lost on FakeTimeProvider.
+            await time.WaitForDelayAsync();
             time.Advance(TimeSpan.FromMilliseconds(ms - 1));
             Assert.False(reader.WasCalledAgain(), $"called before {ms} ms elapsed");
             time.Advance(TimeSpan.FromMilliseconds(1));
