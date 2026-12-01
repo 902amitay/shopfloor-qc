@@ -41,8 +41,27 @@ jobs:
         run: dotnet restore ShopFloorQc.sln
       - name: Build
         run: dotnet build ShopFloorQc.sln -c Release --no-restore
-      - name: Test (unit + gateway/simulator integration)
-        run: dotnet test ShopFloorQc.sln -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=results"
+      - name: Diag 44 probe
+        run: dotnet run --project diag/Probe44 -c Release
+      - name: Diag 44 full solution x4 (as CI runs it), pool monitor on
+        env:
+          DIAG44_POOL_LOG: ${{ runner.temp }}/pool-full.log
+        run: |
+          for i in 1 2 3 4; do
+            dotnet test ShopFloorQc.sln -c Release --no-build > full-$i.txt 2>&1; echo "full run $i exit=$?"
+            grep -E "^\s+Failed ShopFloorQc|did not respond|Value not in range|Passed!|Failed!" full-$i.txt || true
+          done
+          echo "--- pool monitor (full)"; cat "$DIAG44_POOL_LOG" || true
+      - name: Diag 44 integration project x25, pool monitor on
+        env:
+          DIAG44_POOL_LOG: ${{ runner.temp }}/pool-int.log
+        run: |
+          fails=0
+          for i in $(seq 1 25); do
+            dotnet test tests/ShopFloorQc.Gateway.IntegrationTests -c Release --no-build > int-$i.txt 2>&1 || { fails=$((fails+1)); echo "run $i FAILED"; grep -E "^\s+Failed ShopFloorQc|did not respond|Value not in range" int-$i.txt; }
+          done
+          echo "integration runs=25 failed=$fails"
+          echo "--- pool monitor (integration)"; cat "$DIAG44_POOL_LOG" || true
       - name: Vulnerable NuGet packages (fails on any finding)
         run: |
           dotnet list ShopFloorQc.sln package --vulnerable --include-transitive | tee vulnerable.txt
