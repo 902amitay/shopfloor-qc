@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.Extensions.Logging;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -532,21 +533,74 @@ public class SessionTests
 
         using var blankIssuer = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.QualityEngineer], issuer: "  ")));
         await AssertProblem(blankIssuer, HttpStatusCode.Unauthorized);
+
+        using var nameidOnly = await client.SendAsync(LoginMessage(TestJwt.Create([Roles.QualityEngineer], withSubject: false, extraClaims: new Dictionary<string, object> { ["nameid"] = "evil" })));
+        await AssertProblem(nameidOnly, HttpStatusCode.Unauthorized);
+        Assert.DoesNotContain(SetCookies(nameidOnly), c => c.StartsWith(SessionOptions.SessionCookieName + "=", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public async Task Cookie_TokenWithoutSubOrIssuer_Returns401_BearerUnchanged()
+    public async Task CookieAndBearer_TokenWithoutSubOrIssuer_Returns401()
     {
         await using var factory = LoginFactory();
         var noSub = TestJwt.Create([Roles.Viewer], withSubject: false);
         await AssertProblem(await CookieGet(factory, noSub), HttpStatusCode.Unauthorized);
-        // No subject: Bearer still authenticates, but acknowledge cannot produce issuer|subject (400), same as before.
-        using var bearer = await BearerGet(factory, noSub);
-        Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
+        await AssertProblem(await BearerGet(factory, noSub), HttpStatusCode.Unauthorized);
 
         var noIssuer = TestJwt.Create([Roles.Viewer], issuer: "");
         await AssertProblem(await CookieGet(factory, noIssuer), HttpStatusCode.Unauthorized);
-        await AssertProblem(await BearerGet(factory, noIssuer), HttpStatusCode.Unauthorized); // issuer is required on both paths
+        await AssertProblem(await BearerGet(factory, noIssuer), HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task NameIdOnlyToken_IsRejected_OnLoginCookieAndBearer()
+    {
+        await using var factory = LoginFactory();
+        var token = TestJwt.Create([Roles.Viewer], withSubject: false, extraClaims: new Dictionary<string, object> { ["nameid"] = "evil" });
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(token));
+        await AssertProblem(login, HttpStatusCode.Unauthorized);
+        await AssertProblem(await CookieGet(factory, token), HttpStatusCode.Unauthorized);
+        await AssertProblem(await BearerGet(factory, token), HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Bearer_TokenWithoutSub_Returns401_OnRead()
+    {
+        await using var factory = LoginFactory();
+        await AssertProblem(await BearerGet(factory, TestJwt.Create([Roles.Viewer], withSubject: false)), HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Cookie_TokenWithExpIatLongerThanCap_IndependentOfNowPlusCap_IsRejected_ButBearerWorks()
+    {
+        await using var factory = LoginFactory();
+        var now = DateTime.UtcNow;
+        // exp is still within now+cap, so only the exp-iat check rejects the cookie.
+        var token = TestJwt.Create(
+            [Roles.Viewer],
+            issuedAt: now.AddMinutes(-30),
+            notBefore: now.AddMinutes(-30),
+            expires: now.AddMinutes(5));
+        await AssertProblem(await CookieGet(factory, token), HttpStatusCode.Unauthorized);
+        using var bearer = await BearerGet(factory, token);
+        Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_UsesConfiguredAudience_NotTheInputTokenAudience()
+    {
+        await using var factory = LoginFactory();
+        using var client = Client(factory);
+        var token = TestJwt.Create([Roles.Viewer], audiences: ["evil-aud", TestJwt.Audience]);
+        using var login = await client.SendAsync(LoginMessage(token));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var sessionJwt = SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName));
+        var issued = new JsonWebToken(sessionJwt);
+        Assert.Equal([TestJwt.Audience], issued.Audiences);
+        Assert.DoesNotContain("evil-aud", issued.Audiences);
+        using var cookie = await CookieGet(factory, sessionJwt);
+        Assert.Equal(HttpStatusCode.OK, cookie.StatusCode);
     }
 
     [Fact]
@@ -695,8 +749,10 @@ public class SessionTests
         var actual = security.TokenFor(jwt);
         Assert.False(string.IsNullOrEmpty(actual));
 
-        var derived = HKDF.DeriveKey(HashAlgorithmName.SHA256, TestJwt.SigningKey, outputLength: 32, salt: null, info: Encoding.UTF8.GetBytes(SessionSecurity.CsrfHkdfInfo));
-        var expected = Base64Url(HMACSHA256.HashData(derived, Encoding.UTF8.GetBytes(SessionSecurity.CsrfMessagePrefix + jwt)));
+        Assert.Equal("SFQC-CSRF-v1", SessionSecurity.CsrfHkdfInfo);
+        Assert.Equal("SFQC-CSRF-v1|", SessionSecurity.CsrfMessagePrefix);
+        var derived = HKDF.DeriveKey(HashAlgorithmName.SHA256, TestJwt.SigningKey, outputLength: 32, salt: null, info: Encoding.UTF8.GetBytes("SFQC-CSRF-v1"));
+        var expected = Base64Url(HMACSHA256.HashData(derived, Encoding.UTF8.GetBytes("SFQC-CSRF-v1|" + jwt)));
         Assert.Equal(expected, actual);
         Assert.NotEqual(Base64Url(HMACSHA256.HashData(derived, Encoding.UTF8.GetBytes(jwt))), actual);
         Assert.NotEqual(Base64Url(HMACSHA256.HashData(new byte[32], Encoding.UTF8.GetBytes(SessionSecurity.CsrfMessagePrefix + jwt))), actual);
@@ -715,6 +771,18 @@ public class SessionTests
         Assert.Contains("proxy_set_header Forwarded \"\";", text, StringComparison.Ordinal);
         const string csp = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
         Assert.Contains(csp, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ViteDevProxy_ClearsForwardedHeaders()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "dashboard", "vite.config.ts");
+        path = Path.GetFullPath(path);
+        Assert.True(File.Exists(path), path);
+        var text = File.ReadAllText(path);
+        Assert.Contains("proxyReq.removeHeader('x-forwarded-for')", text, StringComparison.Ordinal);
+        Assert.Contains("proxyReq.removeHeader('x-real-ip')", text, StringComparison.Ordinal);
+        Assert.Contains("proxyReq.removeHeader('forwarded')", text, StringComparison.Ordinal);
     }
 
     private static async Task<HttpResponseMessage> CookieGet(ApiFactory factory, string token, string path = "/api/v1/devices")

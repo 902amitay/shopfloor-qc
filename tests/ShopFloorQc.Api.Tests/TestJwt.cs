@@ -45,7 +45,9 @@ public static class TestJwt
         bool withExpiry = true,
         bool withSubject = true,
         bool withIssuedAt = true,
-        DateTime? issuedAt = null)
+        DateTime? issuedAt = null,
+        IEnumerable<string>? audiences = null,
+        IReadOnlyDictionary<string, object>? extraClaims = null)
     {
         var now = DateTime.UtcNow;
         var claims = new Dictionary<string, object>();
@@ -60,10 +62,24 @@ public static class TestJwt
             claims["role"] = roleList;
         }
 
+        if (extraClaims is not null)
+        {
+            foreach (var (name, value) in extraClaims)
+            {
+                claims[name] = value;
+            }
+        }
+
+        var audienceList = audiences?.Where(a => a is not null).ToArray() ?? [];
+        if (audienceList.Length > 0)
+        {
+            claims["aud"] = audienceList;
+        }
+
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = string.IsNullOrEmpty(issuer) ? null : issuer,
-            Audience = audience,
+            Audience = audienceList.Length > 0 ? null : audience,
             Claims = claims,
             NotBefore = notBefore ?? now.AddMinutes(-1),
             IssuedAt = withIssuedAt ? issuedAt ?? notBefore ?? now.AddMinutes(-1) : null,

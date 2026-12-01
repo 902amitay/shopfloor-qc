@@ -4,7 +4,6 @@ using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using JwtRegisteredClaimNames = Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames;
 
 namespace ShopFloorQc.Api;
 
@@ -174,29 +173,7 @@ public sealed class SessionSecurity
         ArgumentNullException.ThrowIfNull(validated);
         subject = "";
         issuer = "";
-        var identity = validated.ClaimsIdentity;
-        var sub = identity?.FindFirst("sub")?.Value
-            ?? identity?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? identity?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
-        if (string.IsNullOrWhiteSpace(sub))
-        {
-            return false;
-        }
-
-        var iss = validated.SecurityToken?.Issuer;
-        if (string.IsNullOrWhiteSpace(iss))
-        {
-            iss = identity?.FindFirst("iss")?.Value;
-        }
-
-        if (string.IsNullOrWhiteSpace(iss) || iss == ClaimsIdentity.DefaultIssuer)
-        {
-            return false;
-        }
-
-        subject = sub;
-        issuer = iss;
-        return true;
+        return TokenIdentity.TryGet(validated, out subject, out issuer);
     }
 
     /// <summary>
@@ -238,14 +215,7 @@ public sealed class SessionSecurity
             return false;
         }
 
-        var subject = user?.FindFirst("sub")?.Value ?? user?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        var issuer = token.Issuer;
-        if (string.IsNullOrWhiteSpace(issuer))
-        {
-            issuer = user?.FindFirst("iss")?.Value;
-        }
-
-        return !string.IsNullOrWhiteSpace(subject) && !string.IsNullOrWhiteSpace(issuer) && issuer != ClaimsIdentity.DefaultIssuer;
+        return TokenIdentity.TryGet(token, user, out _, out _);
     }
 
     private static bool HasClaim(SecurityToken token, string name) =>

@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
   default 15, rejected above 15). Any JWT presented in the session cookie (not only login-issued tokens) is
   rejected if it has no `exp` or `iat`, if `exp - iat` exceeds that cap, or if `exp` is later than now plus the cap
   and the 30-second JWT clock skew; the Bearer path does not apply those extra checks. Session and Bearer both
-  require a non-empty issuer and subject (no anonymous identity). Logout clears both cookies; there is no
+  require the JWT `sub` and `iss` claims at authentication (401 if either is missing, empty or whitespace, including on reads; `nameid` is not accepted). Logout clears both cookies; there is no
   server-side revocation, so a copied token stays valid until its expiry. `GET /api/v1/session` returns the CSRF
   token when the request authenticates with the session cookie so the dashboard can recover it after a reload
   (the CSRF cookie is `Path=/api` and is not visible to a page at `/`). The API accepts the Bearer header or,
@@ -26,6 +26,10 @@ All notable changes to this project are documented here. The format follows [Kee
   tokens in web storage. OIDC sign-in remains a follow-up.
 
 ### Changed
+- Session and Bearer authentication accept only the JWT `sub` and `iss` claims as the identity (inbound claim
+  mapping is disabled; `nameid` and NameIdentifier are not a fallback). A token missing either claim, or with
+  empty or whitespace values, is rejected with 401 at authentication on every endpoint, including reads.
+
 - Document the `AlertAcknowledge` migration time (about 6 s per 500,000 existing rows in total; the two list indexes
   are created before the backfill, so they add about 1-1.8 s of that (building them after the backfill would take about 0.5 s); the `violations` lock is held for the
   whole migration), that the 500-character acknowledgement note limit is counted in UTF-16 code units, and that a

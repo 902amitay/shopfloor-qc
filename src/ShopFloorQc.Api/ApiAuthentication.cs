@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.OpenApi;
 
 namespace ShopFloorQc.Api;
@@ -92,6 +93,18 @@ public static class ApiAuthentication
             o.TokenValidationParameters.ValidateAudience = true;
             o.TokenValidationParameters.ValidateLifetime = true;
             o.TokenValidationParameters.ValidateIssuerSigningKey = true;
+            // Identity is the JWT sub and iss claims only; do not map them to long SOAP names.
+            o.MapInboundClaims = false;
+            o.TokenValidationParameters.NameClaimType = TokenIdentity.SubjectClaim;
+            o.TokenValidationParameters.RoleClaimType = TokenIdentity.RoleClaim;
+            foreach (var handler in o.TokenHandlers)
+            {
+                if (handler is JsonWebTokenHandler jwtHandler)
+                {
+                    jwtHandler.MapInboundClaims = false;
+                }
+            }
+
             o.Events ??= new JwtBearerEvents();
             var previous = o.Events.OnMessageReceived;
             o.Events.OnMessageReceived = async context =>
@@ -130,6 +143,12 @@ public static class ApiAuthentication
                 if (previousValidated is not null)
                 {
                     await previousValidated(context).ConfigureAwait(false);
+                }
+
+                if (!TokenIdentity.TryGet(context.SecurityToken, context.Principal, out _, out _))
+                {
+                    context.Fail("The access token has no issuer and subject.");
+                    return;
                 }
 
                 if (!context.HttpContext.Items.ContainsKey(SessionCookieItemKey) || context.SecurityToken is null)

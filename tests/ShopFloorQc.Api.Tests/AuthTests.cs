@@ -63,6 +63,8 @@ public class AuthTests
         { "right key, other algorithm (HS384)", () => TestJwt.Create([Roles.Viewer], algorithm: SecurityAlgorithms.HmacSha384) },
         { "right key, other algorithm (HS512)", () => TestJwt.Create([Roles.Viewer], algorithm: SecurityAlgorithms.HmacSha512) },
         { "not a JWT", () => "not-a-token" },
+        { "no sub claim", () => TestJwt.Create([Roles.Viewer], withSubject: false) },
+        { "nameid only (no sub)", () => TestJwt.Create([Roles.Viewer], withSubject: false, extraClaims: new Dictionary<string, object> { ["nameid"] = "evil" }) },
     };
 
     [Theory]

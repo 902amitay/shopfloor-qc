@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
@@ -70,13 +69,10 @@ public static partial class ApiProtection
     {
         ArgumentNullException.ThrowIfNull(context);
         var user = context.User;
-        if (user.Identity?.IsAuthenticated == true)
+        if (user.Identity?.IsAuthenticated == true
+            && TokenIdentity.TryGet(user, out var subject, out var issuer))
         {
-            var subject = user.FindFirst(ClaimTypes.NameIdentifier) ?? user.FindFirst("sub");
-            if (subject is not null)
-            {
-                return $"user:{subject.Issuer}|{subject.Value}";
-            }
+            return $"user:{issuer}|{subject}";
         }
 
         return $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
