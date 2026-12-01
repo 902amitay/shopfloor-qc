@@ -180,7 +180,7 @@ public class GatewaySimulatorTests
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var time = new FakeTimeProvider();
-        var device = new DeviceOptions { Name = "silent", Host = "127.0.0.1", Port = port, RegisterCount = 1, TimeoutMs = 2000 };
+        var device = new DeviceOptions { Name = "silent", Host = "127.0.0.1", Port = port, RegisterCount = 1, TimeoutMs = 300 };
         using var reader = new FluentModbusRegisterReader(device, time);
         using var cts = new CancellationTokenSource(Timeout);
 
@@ -189,12 +189,16 @@ public class GatewaySimulatorTests
         var request = new byte[12]; // MBAP header (7) + FC03 PDU (5)
         await server.GetStream().ReadExactlyAsync(request, cts.Token);
 
-        // The request is on the wire and unanswered: only the reader's clock decides when it times out.
-        time.Advance(TimeSpan.FromMilliseconds(1999));
-        await Task.Yield();
+        // The request is on the wire and unanswered: only the reader's clock decides when it times out. The real-time
+        // waits below can only give a wrong (wall-clock or early) timeout the chance to show; they cannot fail a correct
+        // reader, however slow the machine is.
+        await Task.WhenAny(read, Task.Delay(2 * device.TimeoutMs, cts.Token));
+        Assert.False(read.IsCompleted, "timed out on the wall clock");
+        time.Advance(TimeSpan.FromMilliseconds(device.TimeoutMs - 1));
+        await Task.WhenAny(read, Task.Delay(200, cts.Token));
         Assert.False(read.IsCompleted, "timed out before TimeoutMs of the reader's clock");
         time.Advance(TimeSpan.FromMilliseconds(1));
         var ex = await Assert.ThrowsAsync<TimeoutException>(() => read.WaitAsync(cts.Token));
-        Assert.Contains("did not respond within 2000 ms", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("did not respond within 300 ms", ex.Message, StringComparison.Ordinal);
     }
 }
