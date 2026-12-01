@@ -93,10 +93,14 @@ disabled outside Vite dev (tested).
 | `Admin` | `Admin` | reserved for administration (no Admin-only endpoint yet); also accepted by the QualityEngineer policy |
 
 Exactly one JWT claim type carries the role, on Bearer, the session cookie and token-exchange login. The default is
-`role` (`Authentication:RoleClaimType`). Set that key to `roles` for Entra ID / Azure AD access tokens. The session
+`role` (`Authentication:RoleClaimType`). Set that key to `roles` for Entra ID / Azure AD access tokens. The configured
+value is trimmed before it is used and validated. A reserved JWT registered claim name (`sub`, `iss`, `aud`, `exp`,
+`nbf`, `iat` or `jti`) is refused at start-up, compared case-insensitively after that trim. The session
 JWT copies roles only from that same claim type and stores them under it, so a cookie cannot gain a role the Bearer
 path would refuse. Tokens that carry a role only in `roles` (when the default is in use) or only in the long URI
-claim (`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`) are 403. `GET /api/v1/session` reports the
+claim (`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`) are 403. A token that also carries a role in
+the URI claim (or any type other than the configured one) is still authorized only from the configured type.
+`GET /api/v1/session` reports the
 role from the configured type only. Inbound claim mapping is disabled; mapped `nameid` is not accepted as `sub`.
 
 - A fallback policy requires an authenticated user on every endpoint that does not opt out, so a new endpoint is
@@ -123,7 +127,7 @@ role from the configured type only. Inbound claim mapping is disabled; mapped `n
 | `Authentication__Schemes__Bearer__ValidAudiences__0` (or `ValidAudience`) | Accepted `aud` |
 | `Authentication__Schemes__Bearer__SigningKeys__0__Issuer` / `__Value` | Symmetric key (base64, >= 32 bytes) for that issuer. Local/demo use |
 | `Authentication__Schemes__Bearer__ValidAlgorithms__0` | Accepted signing algorithm (optional). Default `HS256` with signing keys, `RS256` with an authority. Unsupported values (e.g. `none`) refuse start-up |
-| `Authentication__RoleClaimType` | JWT claim type that carries the role. Default `role`. Exactly one type is honored (Bearer, cookie and login). Use `roles` for Entra ID. Must be a non-empty simple name (a letter, then letters, digits, `_` or `-`; not a URI); invalid values refuse start-up |
+| `Authentication__RoleClaimType` | JWT claim type that carries the role. Default `role`. Exactly one type is honored (Bearer, cookie and login). Use `roles` for Entra ID. The value is trimmed, then must be a non-empty simple name (a letter, then letters, digits, `_` or `-`; not a URI) and must not be a reserved JWT registered claim (`sub`, `iss`, `aud`, `exp`, `nbf`, `iat`, `jti`; case-insensitive); invalid values refuse start-up |
 
 Development tokens come from `dotnet user-jwts`, which stores the signing key in user-secrets (`UserSecretsId`
 `shopfloorqc-api`). `appsettings.Development.json` holds only its issuer (`dotnet-user-jwts`) and audience
