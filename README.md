@@ -213,8 +213,9 @@ Storage__Provider=Postgres dotnet run --project src/ShopFloorQc.Api
 | Dashboard | `cd dashboard && npm ci && npm run lint && npm test && npm run build` | oxlint, Vitest, TypeScript build |
 
 CI runs the .NET suite on Ubuntu and Windows, the PostgreSQL suite against a PostgreSQL 17 service container, the
-gateway/simulator integration tests under a capped thread pool, the dashboard checks, a Docker Compose smoke test of
-the full stack, and a gitleaks secret scan.
+gateway/simulator integration tests under a capped thread pool (that job detects a synchronous FluentModbus `Stop`
+probabilistically: 2 of 10 runs at 4 CPUs and 3 of 10 at 2 CPUs in review runs, about 20-30% per run), the dashboard
+checks, a Docker Compose smoke test of the full stack, and a gitleaks secret scan.
 
 ## Configuration
 
