@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.OpenApi;
@@ -237,10 +238,20 @@ public static class ApiAuthentication
     }
 
     /// <summary>
-    /// JWT registered claim names that must not be used as <see cref="RoleClaimTypeKey"/>.
-    /// Compared after trimming, case-insensitively.
+    /// Claim names that must not be used as <see cref="RoleClaimTypeKey"/>; the configured type has to be a
+    /// dedicated role claim. Compared after trimming, case-insensitively. Includes registered JWT names,
+    /// common identity and scope names, and the corresponding <see cref="ClaimTypes"/> URIs
+    /// (a URI is also rejected by <see cref="IsSimpleClaimName"/>).
     /// </summary>
-    public static readonly IReadOnlyList<string> ReservedRoleClaimTypes = ["sub", "iss", "aud", "exp", "nbf", "iat", "jti"];
+    public static readonly IReadOnlyList<string> ReservedRoleClaimTypes =
+    [
+        "sub", "iss", "aud", "exp", "nbf", "iat", "jti",
+        "name", "nameid", "unique_name", "email", "scope", "scp",
+        ClaimTypes.Name,
+        ClaimTypes.NameIdentifier,
+        ClaimTypes.Email,
+        "http://schemas.microsoft.com/identity/claims/scope",
+    ];
 
     /// <summary>
     /// A simple claim name: a letter, then up to 63 letters, digits, underscores or hyphens (not a URI).
@@ -253,9 +264,10 @@ public static class ApiAuthentication
         !string.IsNullOrEmpty(value) && ReservedRoleClaimTypes.Contains(value, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Refuse to start when <see cref="RoleClaimTypeKey"/> is empty, not a simple claim name, or a reserved JWT
-    /// registered claim name (<c>sub</c>, <c>iss</c>, <c>aud</c>, <c>exp</c>, <c>nbf</c>, <c>iat</c>, <c>jti</c>).
-    /// The configured value is trimmed before it is used and before it is validated.
+    /// Refuse to start when <see cref="RoleClaimTypeKey"/> is empty, not a simple claim name, or not a dedicated
+    /// role claim (a reserved identity, protocol or registered JWT name, including the <see cref="ClaimTypes"/>
+    /// URIs in <see cref="ReservedRoleClaimTypes"/>). The configured value is trimmed before it is used and
+    /// before it is validated.
     /// </summary>
     public static void EnsureRoleClaimType(IConfiguration configuration)
     {
@@ -278,8 +290,8 @@ public static class ApiAuthentication
         if (IsReservedRoleClaimType(value))
         {
             throw new InvalidOperationException(
-                $"Refusing to start: {RoleClaimTypeKey} must not be a reserved JWT registered claim name " +
-                "(sub, iss, aud, exp, nbf, iat or jti), not '" + (raw ?? value) + "'.");
+                $"Refusing to start: {RoleClaimTypeKey} must be a dedicated role claim, not a reserved " +
+                "identity, protocol or registered JWT claim name, not '" + (raw ?? value) + "'.");
         }
     }
 

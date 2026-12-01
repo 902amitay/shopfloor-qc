@@ -619,12 +619,26 @@ public class SessionTests
         }
     }
 
+    /// <summary>
+    /// Full list of refused <c>Authentication:RoleClaimType</c> values, pinned as literals (not read from
+    /// <see cref="ApiAuthentication.ReservedRoleClaimTypes"/>).
+    /// </summary>
+    public static readonly string[] RefusedRoleClaimTypes =
+    [
+        "sub", "iss", "aud", "exp", "nbf", "iat", "jti",
+        "name", "nameid", "unique_name", "email", "scope", "scp",
+        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier",
+        "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+        "http://schemas.microsoft.com/identity/claims/scope",
+    ];
+
     public static TheoryData<string> ReservedRoleClaimTypeValues
     {
         get
         {
             var data = new TheoryData<string>();
-            foreach (var name in ApiAuthentication.ReservedRoleClaimTypes)
+            foreach (var name in RefusedRoleClaimTypes)
             {
                 data.Add(name);
                 data.Add(name.ToUpperInvariant());
@@ -637,6 +651,13 @@ public class SessionTests
 
     [Theory]
     [MemberData(nameof(ReservedRoleClaimTypeValues))]
+    public void ReservedRoleClaimType_IsReserved_AfterTrim(string value)
+    {
+        Assert.True(ApiAuthentication.IsReservedRoleClaimType(value.Trim()));
+    }
+
+    [Theory]
+    [MemberData(nameof(ReservedRoleClaimTypeValues))]
     public void Host_ReservedRoleClaimType_RefusesToStart(string value)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -644,8 +665,11 @@ public class SessionTests
             [ApiAuthentication.RoleClaimTypeKey] = value,
         }).Build();
         var ex = Assert.Throws<InvalidOperationException>(() => ApiAuthentication.EnsureRoleClaimType(config));
-        Assert.Contains("reserved", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("RoleClaimType", ex.Message, StringComparison.Ordinal);
+        if (ApiAuthentication.IsSimpleClaimName(value.Trim()))
+        {
+            Assert.Contains("reserved", ex.Message, StringComparison.OrdinalIgnoreCase);
+        }
 
         using var factory = LoginFactory(extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = value });
         var hostEx = Record.Exception(() =>
@@ -653,8 +677,11 @@ public class SessionTests
             using var client = Client(factory);
         });
         Assert.NotNull(hostEx);
-        Assert.Contains("reserved", hostEx.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("RoleClaimType", hostEx.ToString(), StringComparison.Ordinal);
+        if (ApiAuthentication.IsSimpleClaimName(value.Trim()))
+        {
+            Assert.Contains("reserved", hostEx.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]

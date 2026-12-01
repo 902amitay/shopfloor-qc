@@ -45,6 +45,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - `Authentication:RoleClaimType` is trimmed before it is used and validated. After that trim, reserved JWT
   registered claim names (`sub`, `iss`, `aud`, `exp`, `nbf`, `iat`, `jti`) are refused at start-up,
   case-insensitively.
+- `Authentication:RoleClaimType` must be a dedicated role claim. After trimming, start-up also refuses `name`,
+  `nameid`, `unique_name`, `email`, `scope`, `scp`, and the corresponding ClaimTypes URIs (`Name`,
+  `NameIdentifier`, `Email`, and `http://schemas.microsoft.com/identity/claims/scope`), case-insensitively.
 - Dashboard (#17 follow-up): 502, 503 and 504 from the proxy, including a non-JSON HTML error page, use the same
   "could not be reached" message as a network failure, and the last alert list is kept. A unit test covers polling
   that pauses while the tab is hidden and resumes when it becomes visible.
