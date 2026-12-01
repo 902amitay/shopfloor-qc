@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <NoWarn>$(NoWarn);CS1591;CA1031;CA2007;CA1303</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ShopFloorQc.Gateway\ShopFloorQc.Gateway.csproj" />
+    <ProjectReference Include="..\..\tools\ModbusSimulator\ModbusSimulator.csproj" />
+  </ItemGroup>
+</Project>
