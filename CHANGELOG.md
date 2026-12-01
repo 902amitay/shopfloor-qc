@@ -5,10 +5,12 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Changed
-- Document the `AlertAcknowledge` list-index build time (about 5.4 s per 500,000 rows; the indexes are created before
-  the backfill), that the 500-character acknowledgement note limit is counted in UTF-16 code units, and that a local
-  database which applied an earlier revision of that migration needs a re-migrate. PostgreSQL tests now fail if the
-  `alerts.violation_id` foreign key is missing.
+- Document the `AlertAcknowledge` migration time (about 6 s per 500,000 existing rows in total; the two list indexes
+  are created before the backfill and account for about 0.5-0.6 s of that; the `violations` lock is held for the
+  whole migration), that the 500-character acknowledgement note limit is counted in UTF-16 code units, and that a
+  local database which applied an earlier revision of that migration needs a re-migrate (migrating down and up again
+  deletes existing acknowledgements). PostgreSQL tests now fail if the `alerts.violation_id` foreign key is missing
+  or is not `ON DELETE RESTRICT`.
 
 ### Fixed
 - Flaky gateway/simulator integration tests, mostly on the Windows runner (#44). The simulator stopped its

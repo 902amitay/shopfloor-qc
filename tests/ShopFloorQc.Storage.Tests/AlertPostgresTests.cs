@@ -165,6 +165,15 @@ public class AlertPostgresTests
 
         await using var conn = new NpgsqlConnection(db.ConnectionString);
         await conn.OpenAsync();
+        await using var deltype = new NpgsqlCommand(
+            """
+            SELECT c.confdeltype
+            FROM pg_constraint c
+            WHERE c.conname = 'FK_alerts_violations_violation_id'
+            """,
+            conn);
+        Assert.Equal("r", (await deltype.ExecuteScalarAsync())!.ToString());
+
         await using var insert = new NpgsqlCommand(
             """
             INSERT INTO alerts (violation_id, device, characteristic, rule, severity, value, raised_at, state)

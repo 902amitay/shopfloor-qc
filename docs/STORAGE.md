@@ -62,24 +62,26 @@ violation. An older gateway running against the new schema can still insert a `v
 matching alert. The backfill (`INSERT … SELECT … WHERE NOT EXISTS`) is idempotent and can be re-run by hand as a
 reconcile step if that happens. Stop or upgrade the gateway before or at the same time as the migration.
 
-The migration runs in one transaction. Creating `alerts` with a foreign key takes `SHARE ROW EXCLUSIVE` on
-`violations`, which blocks concurrent violation inserts for the duration of the backfill (about 4.4 s per 500,000
-existing rows, roughly 1 s per 100,000). Reads are not blocked. The two list indexes (`raised_at DESC, id DESC` and
-`(device, raised_at)`) are created in the same transaction, before the backfill, and building them adds about 5.4 s
-per 500,000 existing rows. That timing is documented here rather than changing the shipped `AlertAcknowledge`
-migration: the migration is already on `main`, and editing `Up()` would not re-run on databases that have already
-applied it. A follow-up migration that dropped and recreated the indexes would not remove the index-build time from
-first-time applies of `AlertAcknowledge`, so it is not justified.
+The migration runs in one transaction. It takes about 6 s per 500,000 existing rows in total (about 5.9-6.1 s
+measured on PostgreSQL 17). Creating `alerts` with a foreign key takes `SHARE ROW EXCLUSIVE` on `violations`, which
+blocks concurrent violation inserts for the whole migration, not only the backfill. Reads are not blocked. The two
+list indexes (`raised_at DESC, id DESC` and `(device, raised_at)`) are created in the same transaction, before the
+backfill, and account for about 0.5-0.6 s of that. That timing is documented here rather than changing the shipped
+`AlertAcknowledge` migration: the migration is already on `main`, and editing `Up()` would not re-run on databases
+that have already applied it. A follow-up migration that dropped and recreated the indexes would not remove the
+index-build time from first-time applies of `AlertAcknowledge`, so it is not justified.
 
 A local development database that applied an earlier revision of `AlertAcknowledge` (the first review builds of #59,
 before the two list indexes were added to the same migration file) already has that migration id in
 `__EFMigrationsHistory` but is missing `ix_alerts_raised_at_id` and `ix_alerts_device_raised_at`.
 `dotnet ef database update` is a no-op in that case. Re-migrate by dropping down to `InitialSchema` and migrating
-up again, or by dropping and recreating the database.
+up again, or by dropping and recreating the database. Migrating a development database down and then up again
+deletes existing acknowledgements.
 
 The unique `violation_id` foreign key is `ON DELETE RESTRICT`, so a later retention job that deletes old violations
 (#42) must delete or reassign the related alerts first. PostgreSQL integration tests assert the restriction: inserting
-an alert with an unknown `violation_id`, or deleting a referenced `violations` row, fails with `23503`.
+an alert with an unknown `violation_id`, or deleting a referenced `violations` row, fails with `23503`, and
+`pg_constraint.confdeltype` for `FK_alerts_violations_violation_id` is `r` (`RESTRICT`).
 
 Use a least-privilege database role for the hosts (DML on these five tables; DDL only for the role that runs migrations); tracked in #43.
 
