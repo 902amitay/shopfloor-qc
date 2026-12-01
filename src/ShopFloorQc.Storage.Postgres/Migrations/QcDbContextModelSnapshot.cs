@@ -22,6 +22,101 @@ namespace ShopFloorQc.Storage.Postgres.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ShopFloorQc.Storage.Postgres.AlertEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
+                    b.Property<string>("AcknowledgedBy")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("acknowledged_by");
+
+                    b.Property<string>("Characteristic")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("characteristic");
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("device");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTimeOffset>("RaisedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("raised_at");
+
+                    b.Property<short>("Rule")
+                        .HasColumnType("smallint")
+                        .HasColumnName("rule");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("severity");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<double>("Value")
+                        .HasColumnType("double precision")
+                        .HasColumnName("value");
+
+                    b.Property<long>("ViolationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("violation_id");
+
+                    b.Property<uint>("Xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ViolationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_alerts_violation_id");
+
+                    b.HasIndex("State", "RaisedAt")
+                        .HasDatabaseName("ix_alerts_state_raised_at");
+
+                    b.HasIndex("RaisedAt", "Id")
+                        .IsDescending()
+                        .HasDatabaseName("ix_alerts_raised_at_id");
+
+                    b.HasIndex("Device", "RaisedAt")
+                        .HasDatabaseName("ix_alerts_device_raised_at");
+
+                    b.ToTable("alerts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_alerts_rule", "rule BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("ck_alerts_severity", "severity IN ('High', 'Medium')");
+
+                            t.HasCheckConstraint("ck_alerts_state", "state IN ('Open', 'Acknowledged')");
+                        });
+                });
+
             modelBuilder.Entity("ShopFloorQc.Storage.Postgres.DeviceStatusEntity", b =>
                 {
                     b.Property<string>("Device")
@@ -186,6 +281,15 @@ namespace ShopFloorQc.Storage.Postgres.Migrations
                         {
                             t.HasCheckConstraint("ck_violations_rule", "rule BETWEEN 1 AND 4");
                         });
+                });
+
+            modelBuilder.Entity("ShopFloorQc.Storage.Postgres.AlertEntity", b =>
+                {
+                    b.HasOne("ShopFloorQc.Storage.Postgres.ViolationEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ViolationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

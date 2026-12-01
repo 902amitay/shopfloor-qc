@@ -83,6 +83,9 @@ public class EndpointTests : IAsyncLifetime
     [InlineData("/api/v1/devices/press-01/characteristics/bore%0A/chart", "characteristic")]
     [InlineData("/api/v1/violations?device=press-01%0A", "device")]
     [InlineData("/api/v1/violations?device=press-01&characteristic=bore%0D%0A", "characteristic")]
+    [InlineData("/api/v1/alerts?limit=1001", "limit")]
+    [InlineData("/api/v1/alerts?device=press-01%0A", "device")]
+    [InlineData("/api/v1/alerts?state=closed", "state")]
     public async Task InvalidInput_Returns400ValidationProblem(string url, string field)
     {
         var problem = await GetJson(url, HttpStatusCode.BadRequest, "application/problem+json");
@@ -164,6 +167,8 @@ public class EndpointTests : IAsyncLifetime
         Assert.Contains("/api/v1/devices", paths);
         Assert.Contains("/api/v1/devices/{device}/characteristics/{characteristic}/chart", paths);
         Assert.Contains("/api/v1/violations", paths);
+        Assert.Contains("/api/v1/alerts", paths);
+        Assert.Contains("/api/v1/alerts/{id}/acknowledge", paths);
     }
 
     [Fact]

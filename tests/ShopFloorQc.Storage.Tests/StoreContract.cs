@@ -123,6 +123,73 @@ internal static class StoreContract
         Assert.Equal(4, Assert.Single(limited).Rule);
     }
 
+    public static async Task Alerts_CreatedWithViolations_FilteredPagedAndAcknowledged(IQcStore store)
+    {
+        await store.AddViolationsAsync(
+        [
+            new ViolationRecord("press-01", "bore", 1, 26, T0.AddSeconds(1)),
+            new ViolationRecord("press-01", "bore", 2, 25.5, T0.AddSeconds(2)),
+            new ViolationRecord("press-01", "depth", 3, 1, T0.AddSeconds(3)),
+            new ViolationRecord("lathe-02", "od", 4, 2, T0.AddSeconds(4)),
+        ], default);
+
+        var all = await store.ListAlertsAsync(null, null, All, default);
+        var press = await store.ListAlertsAsync(null, "press-01", All, default);
+        var window = await store.ListAlertsAsync(null, null, new QueryWindow(T0.AddSeconds(2), T0.AddSeconds(4), 10), default);
+        var limited = await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 1), default);
+
+        Assert.Equal([4, 3, 2, 1], all.Select(a => a.Rule));
+        Assert.Equal([AlertSeverity.Medium, AlertSeverity.Medium, AlertSeverity.Medium, AlertSeverity.High], all.Select(a => a.Severity));
+        Assert.All(all, a => Assert.Equal(AlertStates.Open, a.State));
+        Assert.Equal([3, 2, 1], press.Select(a => a.Rule));
+        Assert.Equal([3, 2], window.Select(a => a.Rule));
+        Assert.Equal(4, Assert.Single(limited).Rule);
+
+        var high = all.Single(a => a.Rule == 1);
+        var at = T0.AddMinutes(10);
+        var first = await store.AcknowledgeAlertAsync(high.Id, "iss|qe", "first", at, default);
+        Assert.Equal(AcknowledgeAlertStatus.Acknowledged, first.Status);
+        var second = await store.AcknowledgeAlertAsync(high.Id, "iss|other", "second", T0.AddHours(1), default);
+        Assert.Equal(AcknowledgeAlertStatus.AlreadyAcknowledged, second.Status);
+        Assert.Equal(first.Alert, second.Alert);
+
+        var open = await store.ListAlertsAsync(AlertStates.Open, null, All, default);
+        Assert.Equal([4, 3, 2], open.Select(a => a.Rule));
+        var acked = await store.ListAlertsAsync(AlertStates.Acknowledged, null, All, default);
+        Assert.Equal(1, Assert.Single(acked).Rule);
+    }
+
+    public static async Task Alerts_RejectDisallowedNotes_AndTruncateAcknowledgedAt(IQcStore store)
+    {
+        await store.AddViolationsAsync(
+        [
+            new ViolationRecord("press-01", "bore", 1, 26, T0),
+            new ViolationRecord("lathe-02", "od", 2, 10.5, T0.AddSeconds(1)),
+        ], default);
+        var all = await store.ListAlertsAsync(null, null, All, default);
+        var firstId = all.Single(a => a.Rule == 1).Id;
+        var secondId = all.Single(a => a.Rule == 2).Id;
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.AcknowledgeAlertAsync(firstId, "iss|qe", "abc\0def", T0, default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.AcknowledgeAlertAsync(firstId, "iss|qe", "bidi\u202e", T0, default));
+        Assert.Equal(AlertStates.Open, (await store.ListAlertsAsync(null, null, All, default)).Single(a => a.Id == firstId).State);
+
+        var at = T0.AddTicks(7);
+        var acked = await store.AcknowledgeAlertAsync(firstId, "iss|qe", "ok\tline\n2", at, default);
+        Assert.Equal(AcknowledgeAlertStatus.Acknowledged, acked.Status);
+        Assert.Equal(AlertFieldLimits.TruncateToMicroseconds(at), acked.Alert!.AcknowledgedAt);
+        Assert.Equal(0, acked.Alert.AcknowledgedAt!.Value.Ticks % 10);
+        Assert.Equal("ok\tline\n2", acked.Alert.Note);
+
+        var again = await store.AcknowledgeAlertAsync(firstId, "iss|other", "ignored", at.AddMinutes(1), default);
+        Assert.Equal(acked.Alert, again.Alert);
+
+        var second = await store.AcknowledgeAlertAsync(secondId, "iss|qe", null, at, default);
+        Assert.Equal(AcknowledgeAlertStatus.Acknowledged, second.Status);
+    }
+
     public static async Task EmptyBatches_AreNoOps_AndPingSucceeds(IQcStore store)
     {
         await store.AddMeasurementsAsync([], default);

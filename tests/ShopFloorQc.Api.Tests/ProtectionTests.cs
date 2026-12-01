@@ -366,5 +366,9 @@ public class ProtectionTests
         public Task<LimitsRecord?> GetLimitsAsync(string device, string characteristic, CancellationToken cancellationToken) => inner.GetLimitsAsync(device, characteristic, cancellationToken);
 
         public Task<IReadOnlyList<ViolationRecord>> ListViolationsAsync(string? device, string? characteristic, QueryWindow window, CancellationToken cancellationToken) => inner.ListViolationsAsync(device, characteristic, window, cancellationToken);
+
+        public Task<IReadOnlyList<AlertRecord>> ListAlertsAsync(string? state, string? device, QueryWindow window, CancellationToken cancellationToken) => inner.ListAlertsAsync(state, device, window, cancellationToken);
+
+        public Task<AcknowledgeAlertResult> AcknowledgeAlertAsync(long id, string acknowledgedBy, string? note, DateTimeOffset acknowledgedAt, CancellationToken cancellationToken) => inner.AcknowledgeAlertAsync(id, acknowledgedBy, note, acknowledgedAt, cancellationToken);
     }
 }

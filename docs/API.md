@@ -1,7 +1,7 @@
 # Web API
 
-`src/ShopFloorQc.Api` is a read-only ASP.NET Core (.NET 10) minimal API over the QC store (`IQcStore`). The gateway
-writes measurements, frozen limits, violations and device status into the store. With `Storage:Provider=Postgres`
+`src/ShopFloorQc.Api` is an ASP.NET Core (.NET 10) minimal API over the QC store (`IQcStore`). The gateway
+writes measurements, frozen limits, violations (and their alerts) and device status into the store. With `Storage:Provider=Postgres`
 the API reads the PostgreSQL database the gateway writes ([STORAGE.md](STORAGE.md)). The default is an in-process
 `InMemoryQcStore`, which only has data in tests.
 
@@ -16,6 +16,8 @@ Base path `/api/v1`. Every `/api/v1` endpoint requires a JWT bearer token with a
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/measurements` | `from`, `to` (ISO 8601; `from` inclusive, `to` exclusive), `limit` (1-5000, default 500) | Most recent measurements in the window, oldest first |
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/chart` | same, `limit` default 200 | Individuals chart: limits (`frozen` from the gateway, else `provisional` from the oldest `Api:BaselineSize` points), points with moving range and Western Electric rule hits, status `in-control` / `out-of-control` / `baseline-pending` |
 | GET | `/api/v1/violations` | `device`, `characteristic` (requires `device`), `from`, `to`, `limit` (1-1000, default 100) | Stored rule violations, newest first |
+| GET | `/api/v1/alerts` | `state` (`Open` or `Acknowledged`), `device`, `from`, `to`, `limit` (1-1000, default 100) | Alerts raised from rule violations, newest first. `severity` is High for Western Electric rule 1 and Medium for rules 2-4 (a product choice, configurable later with #10) |
+| POST | `/api/v1/alerts/{id}/acknowledge` | JSON body `{ "note": "..." }` (`note` optional, max 500 characters; tab, CR and LF are allowed; other control characters and bidirectional overrides are rejected) | Acknowledge an alert (`QualityEngineer` or `Admin`). Idempotent: a second acknowledgement returns 200 with the original acknowledger, time and note. `acknowledgedBy` is the token's issuer and subject (`issuer|subject`), never a field on the body; 400 if that value is longer than 512 characters. `acknowledgedAt` is stored at microsecond precision. 400 if the note is too long or contains a disallowed character, 404 if the id is unknown, 409 on a concurrent update |
 | GET | `/health` | - | Readiness (store ping): `Healthy` 200 / `Unhealthy` 503, status text only; anonymous |
 | GET | `/health/live` | - | Liveness: 200 while the process runs; anonymous |
 | GET | `/openapi/v1.json` | - | OpenAPI 3 document with a `Bearer` (JWT) security scheme; only in Development (anonymous) or with `Api:ExposeOpenApi=true` (token required) |
@@ -33,9 +35,9 @@ JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Micro
 
 | Policy | Roles accepted (`role` claim) | Used by |
 |---|---|---|
-| `Viewer` | `Viewer`, `QualityEngineer`, `Admin` | every `/api/v1` read endpoint |
-| `QualityEngineer` | `QualityEngineer`, `Admin` | reserved for future writes (no endpoint yet) |
-| `Admin` | `Admin` | reserved (no endpoint yet) |
+| `Viewer` | `Viewer`, `QualityEngineer`, `Admin` | every `/api/v1` read endpoint, including `GET /alerts` |
+| `QualityEngineer` | `QualityEngineer`, `Admin` | `POST /api/v1/alerts/{id}/acknowledge` |
+| `Admin` | `Admin` | reserved for administration (no Admin-only endpoint yet); also accepted by the QualityEngineer policy |
 
 - A fallback policy requires an authenticated user on every endpoint that does not opt out, so a new endpoint is
   protected by default. Only `/health` and `/health/live` (and `/openapi/v1.json` in Development) are anonymous.

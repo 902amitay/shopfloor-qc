@@ -43,8 +43,8 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [x] docker-compose dev stack (simulator, gateway, Web API, database, dashboard) (#29: non-root digest-pinned images, CI compose smoke test)
 
 ### M4 - Alerts
-- [ ] Alert model (rule, characteristic, severity, ack state)
-- [ ] Alert list and acknowledge flow in the dashboard
+- [x] Alert model (rule, characteristic, severity, ack state) and acknowledge API (#16: `GET /api/v1/alerts`, `POST /api/v1/alerts/{id}/acknowledge`; dashboard list still open in #17)
+- [ ] Alert list and acknowledge flow in the dashboard (#17)
 - [ ] Pluggable notifier interface (webhook first)
 - [ ] De-duplication and rate limiting of alerts
 

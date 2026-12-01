@@ -18,6 +18,9 @@ public sealed class InMemoryQcStore : IQcStore
     private readonly Dictionary<(string, string), LimitsRecord> _limits = new();
     private readonly Dictionary<string, DeviceStatusRecord> _devices = new(StringComparer.Ordinal);
     private readonly List<ViolationRecord> _violations = new();
+    private readonly List<AlertRecord> _alerts = new();
+    private long _nextAlertId = 1;
+    private long _nextViolationId = 1;
 
     /// <inheritdoc />
     public Task AddMeasurementsAsync(IReadOnlyCollection<MeasurementRecord> measurements, CancellationToken cancellationToken)
@@ -51,10 +54,30 @@ public sealed class InMemoryQcStore : IQcStore
         ArgumentNullException.ThrowIfNull(violations);
         lock (_gate)
         {
-            _violations.AddRange(violations);
+            foreach (var v in violations)
+            {
+                var violationId = _nextViolationId++;
+                _violations.Add(v);
+                _alerts.Add(new AlertRecord(
+                    _nextAlertId++,
+                    violationId,
+                    v.Device,
+                    v.Characteristic,
+                    v.Rule,
+                    AlertSeverity.FromRule(v.Rule),
+                    v.Value,
+                    v.Timestamp,
+                    AlertStates.Open,
+                    null,
+                    null,
+                    null));
+            }
+
             if (_violations.Count > MaxViolations)
             {
-                _violations.RemoveRange(0, _violations.Count - MaxViolations);
+                var drop = _violations.Count - MaxViolations;
+                _violations.RemoveRange(0, drop);
+                _alerts.RemoveRange(0, drop);
             }
         }
 
@@ -151,6 +174,59 @@ public sealed class InMemoryQcStore : IQcStore
                 .Take(window.Limit)
                 .ToList();
             return Task.FromResult(result);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<AlertRecord>> ListAlertsAsync(string? state, string? device, QueryWindow window, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        lock (_gate)
+        {
+            IReadOnlyList<AlertRecord> result = _alerts
+                .Where(a => (state is null || a.State == state) && (device is null || a.Device == device) && InWindow(a.RaisedAt, window))
+                .OrderByDescending(a => a.RaisedAt)
+                .ThenByDescending(a => a.Id)
+                .Take(window.Limit)
+                .ToList();
+            return Task.FromResult(result);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<AcknowledgeAlertResult> AcknowledgeAlertAsync(long id, string acknowledgedBy, string? note, DateTimeOffset acknowledgedAt, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(acknowledgedBy);
+        if (acknowledgedBy.Length > AlertFieldLimits.AcknowledgedByMaxLength)
+        {
+            throw new ArgumentException($"Must be at most {AlertFieldLimits.AcknowledgedByMaxLength} characters.", nameof(acknowledgedBy));
+        }
+
+        note = AlertFieldLimits.NormalizeNote(note);
+        acknowledgedAt = AlertFieldLimits.TruncateToMicroseconds(acknowledgedAt);
+        lock (_gate)
+        {
+            var index = _alerts.FindIndex(a => a.Id == id);
+            if (index < 0)
+            {
+                return Task.FromResult(new AcknowledgeAlertResult(AcknowledgeAlertStatus.NotFound, null));
+            }
+
+            var current = _alerts[index];
+            if (current.State == AlertStates.Acknowledged)
+            {
+                return Task.FromResult(new AcknowledgeAlertResult(AcknowledgeAlertStatus.AlreadyAcknowledged, current));
+            }
+
+            var updated = current with
+            {
+                State = AlertStates.Acknowledged,
+                AcknowledgedBy = acknowledgedBy,
+                AcknowledgedAt = acknowledgedAt,
+                Note = note,
+            };
+            _alerts[index] = updated;
+            return Task.FromResult(new AcknowledgeAlertResult(AcknowledgeAlertStatus.Acknowledged, updated));
         }
     }
 

@@ -26,3 +26,26 @@ public sealed record ChartDto(string Device, string Characteristic, string Statu
 
 /// <summary>A stored rule violation.</summary>
 public sealed record ViolationDto(string Device, string Characteristic, int Rule, string RuleName, double Value, DateTimeOffset Timestamp);
+
+/// <summary>
+/// An alert raised from a stored rule violation. <c>Severity</c> is a static mapping of the Western Electric rule
+/// (rule 1 = High, rules 2-4 = Medium; a product choice, configurable later with #10). <c>State</c> is
+/// <c>Open</c> or <c>Acknowledged</c>.
+/// </summary>
+public sealed record AlertDto(
+    long Id,
+    long ViolationId,
+    string Device,
+    string Characteristic,
+    int Rule,
+    string RuleName,
+    string Severity,
+    double Value,
+    DateTimeOffset RaisedAt,
+    string State,
+    string? AcknowledgedBy,
+    DateTimeOffset? AcknowledgedAt,
+    string? Note);
+
+/// <summary>Optional body of <c>POST /api/v1/alerts/{id}/acknowledge</c>. <c>AcknowledgedBy</c> is never taken from the body.</summary>
+public sealed record AcknowledgeAlertRequest(string? Note);

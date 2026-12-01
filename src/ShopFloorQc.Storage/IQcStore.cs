@@ -9,7 +9,7 @@ public interface IQcStore
     /// <summary>Append measurements.</summary>
     Task AddMeasurementsAsync(IReadOnlyCollection<MeasurementRecord> measurements, CancellationToken cancellationToken);
 
-    /// <summary>Append rule violations.</summary>
+    /// <summary>Append rule violations and, in the same transaction, an open alert for each one.</summary>
     Task AddViolationsAsync(IReadOnlyCollection<ViolationRecord> violations, CancellationToken cancellationToken);
 
     /// <summary>Insert or replace the frozen limits of a characteristic.</summary>
@@ -32,6 +32,15 @@ public interface IQcStore
 
     /// <summary>The most recent violations in the window (at most <see cref="QueryWindow.Limit"/>), newest first.</summary>
     Task<IReadOnlyList<ViolationRecord>> ListViolationsAsync(string? device, string? characteristic, QueryWindow window, CancellationToken cancellationToken);
+
+    /// <summary>The most recent alerts in the window (at most <see cref="QueryWindow.Limit"/>), newest first. <paramref name="state"/> is an exact <see cref="AlertStates"/> value, or null for any state.</summary>
+    Task<IReadOnlyList<AlertRecord>> ListAlertsAsync(string? state, string? device, QueryWindow window, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Acknowledge an open alert. Already-acknowledged alerts are returned unchanged (the original acknowledger,
+    /// time and note are kept). <paramref name="acknowledgedBy"/> is the token issuer and subject, never a client-supplied name.
+    /// </summary>
+    Task<AcknowledgeAlertResult> AcknowledgeAlertAsync(long id, string acknowledgedBy, string? note, DateTimeOffset acknowledgedAt, CancellationToken cancellationToken);
 
     /// <summary>Cheap connectivity probe for health checks.</summary>
     Task<bool> PingAsync(CancellationToken cancellationToken);

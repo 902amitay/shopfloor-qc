@@ -16,6 +16,17 @@ All notable changes to this project are documented here. The format follows [Kee
   (#44). `SimulatedDevice.GoOnline` throws if a previous `GoOfflineAsync` has not completed.
 
 ### Added
+- Alert model and acknowledge API (#16): an open alert is created in the same transaction as each rule violation
+  (EF Core migration `AlertAcknowledge` with a backfill of existing violations). `GET /api/v1/alerts` (Viewer;
+  `state`, `device`, `from`, `to`, `limit` 1-1000) and `POST /api/v1/alerts/{id}/acknowledge` (QualityEngineer or
+  Admin; optional note, max 500 characters). Acknowledgement is idempotent and takes `acknowledgedBy` from the
+  token's issuer and subject, never the body; 404/409 problem details; `xmin` optimistic concurrency. Severity is a
+  static mapping of the Western Electric rule (rule 1 = High, rules 2-4 = Medium), a product choice that can become
+  configurable later (#10). Notes reject control characters other than tab/CR/LF and bidirectional overrides (400);
+  an `acknowledgedBy` longer than 512 characters is 400; `acknowledgedAt` is stored at microsecond precision; list
+  indexes include `(raised_at DESC, id DESC)` and `(device, raised_at)`. Deploy the migration with the new gateway
+  (an older writer can insert a violation without an alert); the backfill locks `violations` for about 4.4 s per
+  500,000 rows; the `ON DELETE RESTRICT` foreign key is a consideration for retention (#42).
 - CI job `Gateway integration (capped thread pool)`: `ShopFloorQc.Gateway.IntegrationTests` on Ubuntu with
   `DOTNET_ThreadPool_ForceMaxWorkerThreads=4`, `--blame-hang-timeout` 90 s, a 180 s step timeout, and a 10-minute job
   timeout. It detects a synchronous FluentModbus `Stop` under pool pressure probabilistically (2 of 10 runs at
