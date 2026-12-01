@@ -42,6 +42,9 @@ All notable changes to this project are documented here. The format follows [Kee
   accepted as the subject (only JWT `sub`, with `iss`).
 
 ### Changed
+- Dashboard (#17 follow-up): 502, 503 and 504 from the proxy, including a non-JSON HTML error page, use the same
+  "could not be reached" message as a network failure, and the last alert list is kept. A unit test covers polling
+  that pauses while the tab is hidden and resumes when it becomes visible.
 - Session and Bearer authentication accept only the JWT `sub` and `iss` claims as the identity (inbound claim
   mapping is disabled; `nameid` and NameIdentifier are not a fallback). A token missing either claim, or with
   empty or whitespace values, is rejected with 401 at authentication on every endpoint, including reads.

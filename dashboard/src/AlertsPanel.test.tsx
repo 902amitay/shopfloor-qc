@@ -11,6 +11,8 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
 })
 
 function fakeApi(list: Alert[] = [sampleAlert()], ack?: AlertsApi['acknowledge']) {
@@ -30,6 +32,15 @@ async function renderPanel(role: string | null, api = fakeApi(), onUnauthorized 
 }
 
 const ackButton = (id: number) => screen.queryByRole('button', { name: new RegExp(`^Acknowledge alert ${id},`) })
+
+function setDocumentVisibility(hidden: boolean) {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => (hidden ? 'hidden' : 'visible'),
+  })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
 
 describe('AlertsPanel list', () => {
   it('shows the alert fields and loads open alerts by default', async () => {
@@ -132,6 +143,38 @@ describe('AlertsPanel list', () => {
       await vi.advanceTimersByTimeAsync(20000)
     })
     expect(api.list).toHaveBeenCalledTimes(3)
+  })
+
+  it('pauses polling while the tab is hidden and resumes when it becomes visible', async () => {
+    vi.useFakeTimers()
+    const api = fakeApi()
+    render(<AlertsPanel api={api} role="Viewer" onUnauthorized={vi.fn()} pollIntervalMs={5000} />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(api.list).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      setDocumentVisibility(true)
+    })
+    // A visibilitychange to hidden must not poll, and interval ticks while hidden must be skipped.
+    expect(api.list).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+    expect(api.list).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      setDocumentVisibility(false)
+    })
+    // Becoming visible again polls immediately, then the interval continues.
+    expect(api.list).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(api.list).toHaveBeenCalledTimes(3)
+    cleanup()
+    setDocumentVisibility(false)
   })
 })
 
@@ -319,6 +362,15 @@ describe('error handling', () => {
     api.list.mockRejectedValueOnce(new ApiError('network', 0, 'x'))
     await user.click(screen.getByRole('button', { name: 'Refresh' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/could not be reached/)
+    expect(screen.getByTestId('alert-1')).toBeTruthy()
+  })
+
+  it('treats a 502 (including an HTML nginx page) like a network error and keeps the last list', async () => {
+    const api = fakeApi()
+    const { user } = await renderPanel('Viewer', api)
+    api.list.mockRejectedValueOnce(new ApiError('network', 502, 'The server could not be reached.'))
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('The server could not be reached. Check the connection and try again.')
     expect(screen.getByTestId('alert-1')).toBeTruthy()
   })
 
