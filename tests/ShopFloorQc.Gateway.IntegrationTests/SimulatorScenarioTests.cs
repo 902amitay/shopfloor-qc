@@ -65,7 +65,7 @@ public class SimulatorScenarioTests
     /// <summary>Feed <paramref name="samples"/> scenario samples through simulator -> poller -> SPC; return the sample indexes of each rule.</summary>
     private static async Task<List<RuleViolation>> RunThroughGateway(ScenarioGenerator scenario, int samples, int baseline = 25)
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         var device = new DeviceOptions
         {
             Name = "scenario-dev",
@@ -75,15 +75,12 @@ public class SimulatorScenarioTests
             RegisterCount = 2,
             UpdateCounterAddress = 0,
             Scale = 1.0 / SimulatedDevice.ScaleFactor,
-            // Generous: this test checks SPC detection, not timeouts; CI runners can stall loopback I/O for seconds
-            // while other test assemblies run in parallel.
-            TimeoutMs = 10_000,
         };
         var channel = new MeasurementChannel(1000);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
         var monitor = new SpcMonitorService(channel, Options.Create(new GatewayOptions { SpcBaselineSize = baseline }), NullLogger<SpcMonitorService>.Instance);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource(HangGuard.Timeout);
         var violations = new List<RuleViolation>();
         for (var i = 0; i < samples; i++)
         {

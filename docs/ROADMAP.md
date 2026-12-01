@@ -21,7 +21,7 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [x] Skip unchanged/stale readings when polling faster than the device updates (avoids zero moving ranges deflating baseline sigma) (#30, device update counter; docs/STALE-READINGS.md)
 
 - [ ] Exit criterion still open: 1 h multi-device soak run against the simulator (not yet automated in CI)
-- [ ] Make gateway/simulator integration tests independent of wall-clock thresholds (#44)
+- [x] Make gateway/simulator integration tests independent of wall-clock thresholds (#44)
 
 ### M2 - SPC + persistence
 - [ ] X-bar/S and I-MR charts

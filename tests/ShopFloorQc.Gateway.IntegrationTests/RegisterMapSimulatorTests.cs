@@ -13,9 +13,9 @@ public class RegisterMapSimulatorTests
     private static async Task<Dictionary<string, Measurement>> PollOnce(DeviceOptions device)
     {
         var channel = new MeasurementChannel(100);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(HangGuard.Timeout);
         Assert.True(await poller.PollOnceAsync(cts.Token));
 
         var result = new Dictionary<string, Measurement>();
@@ -38,7 +38,7 @@ public class RegisterMapSimulatorTests
     [Fact]
     public async Task MixedMap_HoldingAndInput_AllDataTypes_DecodedAndNamed()
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         sim.SetRaw(SimulatedArea.Holding, 0, -1234);                  // int16
         sim.SetRaw(SimulatedArea.Holding, 1, unchecked((short)60000)); // uint16
         sim.SetFloat32(SimulatedArea.Holding, 2, 12.5f);              // float32 at 2..3
@@ -68,7 +68,7 @@ public class RegisterMapSimulatorTests
     [Fact]
     public async Task Float32_WordSwappedDevice_DecodedWithLowWordFirst()
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         sim.SetFloat32(SimulatedArea.Holding, 0, 3.14159f, highWordFirst: false);
         var device = Device(sim, WordOrder.LowWordFirst);
         device.Registers.Add(Map("pi", RegisterArea.Holding, 0, RegisterDataType.Float32));
@@ -81,15 +81,15 @@ public class RegisterMapSimulatorTests
     [Fact]
     public async Task InputRegisterUpdateCounter_SkipsStalePolls()
     {
-        using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
         var device = Device(sim);
         device.Registers.Add(Map("v", RegisterArea.Input, 1, RegisterDataType.Int16));
         device.UpdateCounterArea = RegisterArea.Input;
         device.UpdateCounterAddress = 0;
         var channel = new MeasurementChannel(100);
-        using var reader = new FluentModbusRegisterReader(device);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(HangGuard.Timeout);
 
         Assert.Single(poller.Plan.Blocks); // counter and value in one FC04 request
         sim.SetRaw(SimulatedArea.Input, 1, 5);

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+- Flaky gateway/simulator integration tests, mostly on the Windows runner (#44). The simulator stopped its
+  FluentModbus server with a synchronous wait on a thread-pool thread (sync-over-async), which on a 2-vCPU runner
+  starved the pool for seconds while the tests compared real time against 200 ms / 1.5 s / 2 s thresholds.
+  `SimulatedDevice` now has `DisposeAsync`, `GoOfflineAsync` and `DropConnectionsAsync`, which stop the server on a
+  dedicated thread. The Modbus reader's connect/read timeout runs on an injectable `TimeProvider` and is the only read
+  timeout (no socket `ReceiveTimeout`). The backoff and offline/health tests run cadence, backoff and staleness on a
+  stepped fake clock with real socket I/O, and logic-only simulator tests no longer depend on read timeouts.
+
 ### Added
 - API rate limiting and request timeouts (#41): sliding window per client (token issuer + subject, else remote IP),
   429 problem details with `Retry-After`, applied before authorization; per-request timeout (default 10 s) that

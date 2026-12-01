@@ -127,7 +127,8 @@ Design notes:
 - **Read-only by design.** The gateway only issues read function codes; there is no write path to devices.
 - **Frozen limits.** Limits are computed once from the baseline (center = mean, sigma = MR-bar / 1.128) and later
   readings are tested against them, which is how SPC is applied on a real line.
-- **Testable time.** Pollers and health checks take a `TimeProvider`; backoff is tested with `FakeTimeProvider`.
+- **Testable time.** Pollers, health checks and the Modbus reader timeout take a `TimeProvider`; backoff is tested with
+  `FakeTimeProvider`, and the simulator integration tests step a fake clock while the socket I/O stays real.
 
 ## Tech stack
 
@@ -339,7 +340,7 @@ The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
 - [x] API rate limiting and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41))
 - [ ] Measurement data retention and partitioning ([#42](https://github.com/902amitay/shopfloor-qc/issues/42))
 - [ ] Least-privilege database role ([#43](https://github.com/902amitay/shopfloor-qc/issues/43))
-- [ ] Deterministic gateway/simulator integration tests ([#44](https://github.com/902amitay/shopfloor-qc/issues/44))
+- [x] Deterministic gateway/simulator integration tests ([#44](https://github.com/902amitay/shopfloor-qc/issues/44))
 - [ ] SignalR live stream ([#12](https://github.com/902amitay/shopfloor-qc/issues/12)) and live control charts in the dashboard ([#13](https://github.com/902amitay/shopfloor-qc/issues/13), [#27](https://github.com/902amitay/shopfloor-qc/issues/27))
 - [ ] X-bar/S and I-MR charts, Pp/Ppk, configurable Western Electric / Nelson rule sets ([#7](https://github.com/902amitay/shopfloor-qc/issues/7), [#8](https://github.com/902amitay/shopfloor-qc/issues/8), [#10](https://github.com/902amitay/shopfloor-qc/issues/10))
 - [ ] Alerts with acknowledge flow and pluggable notifiers ([#16](https://github.com/902amitay/shopfloor-qc/issues/16)-[#19](https://github.com/902amitay/shopfloor-qc/issues/19))
