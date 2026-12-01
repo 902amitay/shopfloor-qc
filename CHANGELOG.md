@@ -4,7 +4,40 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Dashboard same-origin session (#20): nginx (compose) and the Vite dev server proxy `/api/` to the API; a
+  Development (or explicitly configured) `POST /api/v1/session` exchanges a JWT for an HttpOnly `SameSite=Strict`
+  session cookie, plus a CSRF cookie bound to that session (HMAC-SHA256 of a domain-separated message with an
+  HKDF-derived key). The issued session token lasts at most 15 minutes (`Authentication:Session:LifetimeMinutes`,
+  default 15, rejected above 15). Any JWT presented in the session cookie (not only login-issued tokens) is
+  rejected if it has no `exp` or `iat`, if `exp - iat` exceeds that cap, or if `exp` is later than now plus the cap
+  and the 30-second JWT clock skew; the Bearer path does not apply those extra checks. Session and Bearer both
+  require the JWT `sub` and `iss` claims at authentication (401 if either is missing, empty or whitespace, including on reads; `nameid` is not accepted). Logout clears both cookies; there is no
+  server-side revocation, so a copied token stays valid until its expiry. `GET /api/v1/session` returns the CSRF
+  token when the request authenticates with the session cookie so the dashboard can recover it after a reload
+  (the CSRF cookie is `Path=/api` and is not visible to a page at `/`). The API accepts the Bearer header or,
+  when token-exchange login is enabled, the session cookie through the same JWT validation, policies and
+  rate-limit partition (issuer + subject). When login is off, the session cookie is ignored (fail closed).
+  Cookie-authenticated mutations require `X-CSRF-Token` and an allowed Origin or `Sec-Fetch-Site: same-origin`;
+  Bearer-header requests are exempt. Token-exchange login is off unless `Authentication:Session:AllowSessionLogin`
+  is set. The dashboard proxy clears `X-Forwarded-For`, `X-Real-IP` and `Forwarded`. Non-Secure cookies (`CookieSecure=false`) are allowed only in Development, or in the local compose
+  `Demo` environment with `AllowInsecureCookies=true`; the API logs a warning and refuses to start if that
+  combination is used in Production or Staging. The dashboard CSP is unchanged; the auth client never stores
+  tokens in web storage. OIDC sign-in remains a follow-up.
+
+### Changed (breaking)
+- Role claims are read from exactly one configured type (`Authentication:RoleClaimType`, default `role`). Bearer,
+  cookie authentication and session login all honor that single type; login copies roles only from it into the
+  session JWT under the same type. Entra ID / Azure AD users should set the value to `roles`. Tokens that carry a
+  role only in `roles` (under the default) or only in the URI claim type
+  (`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`) now get 403. Mapped `nameid` is no longer
+  accepted as the subject (only JWT `sub`, with `iss`).
+
 ### Changed
+- Session and Bearer authentication accept only the JWT `sub` and `iss` claims as the identity (inbound claim
+  mapping is disabled; `nameid` and NameIdentifier are not a fallback). A token missing either claim, or with
+  empty or whitespace values, is rejected with 401 at authentication on every endpoint, including reads.
+
 - Document the `AlertAcknowledge` migration time (about 6 s per 500,000 existing rows in total; the two list indexes
   are created before the backfill, so they add about 1-1.8 s of that (building them after the backfill would take about 0.5 s); the `violations` lock is held for the
   whole migration), that the 500-character acknowledgement note limit is counted in UTF-16 code units, and that a

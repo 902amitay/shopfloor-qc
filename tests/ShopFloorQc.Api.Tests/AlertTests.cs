@@ -26,6 +26,14 @@ public class AlertTests
         var local = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "x")], "Bearer"));
         Assert.Null(TokenIdentity.IssuerAndSubject(local));
         Assert.Null(TokenIdentity.IssuerAndSubject(new ClaimsPrincipal()));
+
+        var nameidOnly = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("nameid", "evil", ClaimValueTypes.String, TestJwt.Issuer),
+            new Claim(ClaimTypes.NameIdentifier, "evil", ClaimValueTypes.String, TestJwt.Issuer),
+            new Claim("iss", TestJwt.Issuer),
+        ], authenticationType: "Bearer"));
+        Assert.Null(TokenIdentity.IssuerAndSubject(nameidOnly));
     }
 
     [Fact]

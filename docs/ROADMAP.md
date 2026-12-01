@@ -49,7 +49,7 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [ ] De-duplication and rate limiting of alerts
 
 ### M5 - Hardening
-- [ ] Authentication and role-based authorization for API and dashboard (#20)
+- [ ] Authentication and role-based authorization for API and dashboard (#20: API JWT and dashboard same-origin session/CSRF done; OIDC sign-in still open)
 - [ ] Security headers (CSP, HSTS), CORS allow-list (#21)
 - [x] API rate limiting and request timeouts (#41)
 - [ ] Input plausibility checks for Modbus values

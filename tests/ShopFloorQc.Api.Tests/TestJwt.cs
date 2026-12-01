@@ -15,6 +15,9 @@ public static class TestJwt
     // 64 bytes, so HS384/HS512 tokens can be signed with the right key (algorithm-pinning tests).
     private static readonly byte[] Key = RandomNumberGenerator.GetBytes(64);
 
+    /// <summary>The test signing key (copy), for independently computing the CSRF HMAC.</summary>
+    public static byte[] SigningKey => (byte[])Key.Clone();
+
     /// <summary>Bearer configuration as configuration keys (":" separators).</summary>
     public static IReadOnlyDictionary<string, string> Settings { get; } = new Dictionary<string, string>
     {
@@ -39,23 +42,48 @@ public static class TestJwt
         bool sign = true,
         string subject = "test-user",
         string algorithm = SecurityAlgorithms.HmacSha256,
-        bool withExpiry = true)
+        bool withExpiry = true,
+        bool withSubject = true,
+        bool withIssuedAt = true,
+        DateTime? issuedAt = null,
+        IEnumerable<string>? audiences = null,
+        IReadOnlyDictionary<string, object>? extraClaims = null,
+        string roleClaimType = "role")
     {
         var now = DateTime.UtcNow;
-        var claims = new Dictionary<string, object> { ["sub"] = subject };
+        var claims = new Dictionary<string, object>();
+        if (withSubject)
+        {
+            claims["sub"] = subject;
+        }
+
         var roleList = roles?.ToArray() ?? [];
         if (roleList.Length > 0)
         {
-            claims["role"] = roleList;
+            claims[roleClaimType] = roleList.Length == 1 ? roleList[0] : roleList;
+        }
+
+        if (extraClaims is not null)
+        {
+            foreach (var (name, value) in extraClaims)
+            {
+                claims[name] = value;
+            }
+        }
+
+        var audienceList = audiences?.Where(a => a is not null).ToArray() ?? [];
+        if (audienceList.Length > 0)
+        {
+            claims["aud"] = audienceList;
         }
 
         var descriptor = new SecurityTokenDescriptor
         {
-            Issuer = issuer,
-            Audience = audience,
+            Issuer = string.IsNullOrEmpty(issuer) ? null : issuer,
+            Audience = audienceList.Length > 0 ? null : audience,
             Claims = claims,
             NotBefore = notBefore ?? now.AddMinutes(-1),
-            IssuedAt = notBefore ?? now.AddMinutes(-1),
+            IssuedAt = withIssuedAt ? issuedAt ?? notBefore ?? now.AddMinutes(-1) : null,
             Expires = withExpiry ? expires ?? now.AddMinutes(10) : null,
             SigningCredentials = sign ? new SigningCredentials(new SymmetricSecurityKey(key ?? Key), algorithm) : null,
         };

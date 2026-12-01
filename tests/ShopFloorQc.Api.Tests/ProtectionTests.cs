@@ -297,16 +297,31 @@ public class ProtectionTests
     {
         var user = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "alice", ClaimValueTypes.String, "iss-a")], "Bearer")),
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim("sub", "alice"),
+                new Claim("iss", "iss-a"),
+            ], "Bearer")),
         };
         var anonymous = new DefaultHttpContext();
         anonymous.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.7");
-        var unauthenticatedWithClaims = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "mallory")])) };
+        var unauthenticatedWithClaims = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "mallory"), new Claim("iss", "iss-m")])) };
         unauthenticatedWithClaims.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.8");
+        var nameidOnly = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, "alice", ClaimValueTypes.String, "iss-a"),
+                new Claim("nameid", "alice", ClaimValueTypes.String, "iss-a"),
+                new Claim("iss", "iss-a"),
+            ], "Bearer")),
+        };
+        nameidOnly.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.9");
 
         Assert.Equal("user:iss-a|alice", ApiProtection.PartitionKey(user));
         Assert.Equal("ip:192.0.2.7", ApiProtection.PartitionKey(anonymous));
         Assert.Equal("ip:192.0.2.8", ApiProtection.PartitionKey(unauthenticatedWithClaims)); // claims without authentication do not count
+        Assert.Equal("ip:192.0.2.9", ApiProtection.PartitionKey(nameidOnly)); // nameid / NameIdentifier is not an identity
     }
 
     private sealed class RejectedLease(TimeSpan? retryAfter) : System.Threading.RateLimiting.RateLimitLease

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.OpenApi;
 
 namespace ShopFloorQc.Api;
@@ -12,6 +13,15 @@ public static class ApiAuthentication
 {
     /// <summary>Configuration section read by the JwtBearer handler.</summary>
     public const string BearerSection = "Authentication:Schemes:Bearer";
+
+    /// <summary>Configuration key for the single JWT claim type that carries roles (default <c>role</c>).</summary>
+    public const string RoleClaimTypeKey = "Authentication:RoleClaimType";
+
+    /// <summary>Clock skew applied to JWT lifetime validation, and to the session-cookie expiry cap.</summary>
+    public static readonly TimeSpan TokenClockSkew = TimeSpan.FromSeconds(30);
+
+    /// <summary>HttpContext.Items key set when the credential was taken from the session cookie.</summary>
+    public const string SessionCookieItemKey = "ShopFloorQc.SessionCookie";
 
     /// <summary>Default algorithm with <c>SigningKeys</c> (symmetric; what <c>dotnet user-jwts</c> and <c>tools/dev-token.sh</c> sign with).</summary>
     public const string DefaultSymmetricAlgorithm = "HS256";
@@ -79,13 +89,84 @@ public static class ApiAuthentication
             // Only the configured signing algorithm(s) are accepted (no algorithm substitution).
             o.TokenValidationParameters.ValidAlgorithms = SigningAlgorithms(configuration.GetSection(BearerSection));
             o.IncludeErrorDetails = false; // no token validation details in WWW-Authenticate
-            o.TokenValidationParameters.ClockSkew = TimeSpan.FromSeconds(30);
+            o.TokenValidationParameters.ClockSkew = TokenClockSkew;
             o.TokenValidationParameters.RequireExpirationTime = true;
             o.TokenValidationParameters.RequireSignedTokens = true;
             o.TokenValidationParameters.ValidateIssuer = true;
             o.TokenValidationParameters.ValidateAudience = true;
             o.TokenValidationParameters.ValidateLifetime = true;
             o.TokenValidationParameters.ValidateIssuerSigningKey = true;
+            // Identity is the JWT sub and iss claims only; do not map them to long SOAP names.
+            o.MapInboundClaims = false;
+            o.TokenValidationParameters.NameClaimType = TokenIdentity.SubjectClaim;
+            o.TokenValidationParameters.RoleClaimType = RoleClaimType(configuration);
+            foreach (var handler in o.TokenHandlers)
+            {
+                if (handler is JsonWebTokenHandler jwtHandler)
+                {
+                    jwtHandler.MapInboundClaims = false;
+                }
+            }
+
+            o.Events ??= new JwtBearerEvents();
+            var previous = o.Events.OnMessageReceived;
+            o.Events.OnMessageReceived = async context =>
+            {
+                if (previous is not null)
+                {
+                    await previous(context).ConfigureAwait(false);
+                }
+
+                // Prefer a Bearer header: the handler reads it when Token is left unset. Do not fall back to the
+                // session cookie on the same request (a dummy header must not skip CSRF by then using the cookie).
+                if (!string.IsNullOrEmpty(context.Token) || SessionCsrf.HasBearerCredential(context.Request))
+                {
+                    return;
+                }
+
+                // Cookie authentication is tied to token-exchange login: when it is off, a cookie is ignored
+                // (fail closed; protected endpoints return 401).
+                var session = context.HttpContext.RequestServices
+                    .GetRequiredService<Microsoft.Extensions.Options.IOptions<SessionOptions>>().Value;
+                if (!SessionOptions.SessionLoginEnabled(session))
+                {
+                    return;
+                }
+
+                if (context.Request.Cookies.TryGetValue(SessionOptions.SessionCookieName, out var cookie)
+                    && !string.IsNullOrEmpty(cookie))
+                {
+                    context.Token = cookie;
+                    context.HttpContext.Items[SessionCookieItemKey] = true;
+                }
+            };
+            var previousValidated = o.Events.OnTokenValidated;
+            o.Events.OnTokenValidated = async context =>
+            {
+                if (previousValidated is not null)
+                {
+                    await previousValidated(context).ConfigureAwait(false);
+                }
+
+                if (!TokenIdentity.TryGet(context.SecurityToken, context.Principal, out _, out _))
+                {
+                    context.Fail("The access token has no issuer and subject.");
+                    return;
+                }
+
+                if (!context.HttpContext.Items.ContainsKey(SessionCookieItemKey) || context.SecurityToken is null)
+                {
+                    return;
+                }
+
+                var session = context.HttpContext.RequestServices
+                    .GetRequiredService<Microsoft.Extensions.Options.IOptions<SessionOptions>>().Value;
+                var clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+                if (!SessionSecurity.CookieTokenIsAcceptable(context.SecurityToken, context.Principal, session, clock, TokenClockSkew))
+                {
+                    context.Fail("The session cookie is not acceptable.");
+                }
+            };
         });
 
         services.AddAuthorizationBuilder()
@@ -123,6 +204,7 @@ public static class ApiAuthentication
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(environment);
+        EnsureRoleClaimType(configuration);
         if (environment.IsDevelopment())
         {
             return;
@@ -134,6 +216,49 @@ public static class ApiAuthentication
             throw new InvalidOperationException(
                 $"Refusing to start: authentication is not configured ({string.Join("; ", problems)}). Set {BearerSection} " +
                 "(ValidIssuer, ValidAudiences, SigningKeys or Authority) from environment variables or user-secrets.");
+        }
+    }
+
+
+    /// <summary>
+    /// The single JWT claim type used for RBAC on Bearer, cookie and session login.
+    /// Unset or omitted, this is <see cref="TokenIdentity.RoleClaim"/> (<c>role</c>).
+    /// </summary>
+    public static string RoleClaimType(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var raw = configuration[RoleClaimTypeKey];
+        if (raw is null)
+        {
+            return TokenIdentity.RoleClaim;
+        }
+
+        return raw.Trim();
+    }
+
+    /// <summary>
+    /// A simple claim name: a letter, then up to 63 letters, digits, underscores or hyphens (not a URI).
+    /// </summary>
+    public static bool IsSimpleClaimName(string? value) =>
+        !string.IsNullOrEmpty(value) && System.Text.RegularExpressions.Regex.IsMatch(value, @"^[A-Za-z][A-Za-z0-9_-]{0,63}\z");
+
+    /// <summary>Refuse to start when <see cref="RoleClaimTypeKey"/> is set to an empty or non-simple value.</summary>
+    public static void EnsureRoleClaimType(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var raw = configuration[RoleClaimTypeKey];
+        var value = RoleClaimType(configuration);
+        if (raw is not null && !IsSimpleClaimName(value))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to start: {RoleClaimTypeKey} must be a non-empty simple claim name " +
+                "(a letter, then letters, digits, '_' or '-', not a URI), not '" + raw + "'.");
+        }
+
+        if (!IsSimpleClaimName(value))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to start: {RoleClaimTypeKey} must be a non-empty simple claim name, not '{value}'.");
         }
     }
 
@@ -193,7 +318,7 @@ public static class ApiAuthentication
         return problems;
     }
 
-    private static List<string> Values(IConfiguration section, string single, string list)
+    internal static List<string> Values(IConfiguration section, string single, string list)
     {
         var values = section.GetSection(list).GetChildren().Select(c => c.Value).ToList();
         values.Add(section[single]);
