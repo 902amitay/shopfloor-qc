@@ -37,6 +37,7 @@ public sealed class SimulatedDevice : IDisposable, IAsyncDisposable
     private ModbusTcpServer _server;
     private bool _online;
     private bool _disposed;
+    private bool _stopInFlight;
 
     /// <summary>Start a simulated device listening on <paramref name="endpoint"/>.</summary>
     public SimulatedDevice(IPEndPoint endpoint)
@@ -152,7 +153,14 @@ public sealed class SimulatedDevice : IDisposable, IAsyncDisposable
     {
         if (TakeOffline() is { } stopped)
         {
-            Stop(stopped);
+            try
+            {
+                Stop(stopped);
+            }
+            finally
+            {
+                MarkStopCompleted();
+            }
         }
     }
 
@@ -160,9 +168,14 @@ public sealed class SimulatedDevice : IDisposable, IAsyncDisposable
     /// <see cref="GoOffline"/> without blocking a thread-pool thread: the server is stopped on a dedicated thread.
     /// When the returned task completes, the old listener and its connections are closed.
     /// </summary>
-    public Task GoOfflineAsync() => TakeOffline() is { } stopped ? StopOnDedicatedThreadAsync(stopped) : Task.CompletedTask;
+    public Task GoOfflineAsync()
+        => TakeOffline() is { } stopped ? StopThenCompleteAsync(stopped) : Task.CompletedTask;
 
-    /// <summary>Listen again on the same endpoint.</summary>
+    /// <summary>
+    /// Listen again on the same endpoint. The previous <see cref="GoOfflineAsync"/> (or <see cref="GoOffline"/>)
+    /// must have completed; otherwise the old listener may still own the port.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A previous go-offline stop is still running.</exception>
     public void GoOnline()
     {
         lock (_gate)
@@ -171,6 +184,11 @@ public sealed class SimulatedDevice : IDisposable, IAsyncDisposable
             if (_online)
             {
                 return;
+            }
+
+            if (_stopInFlight)
+            {
+                throw new InvalidOperationException("GoOnline cannot run until the previous GoOfflineAsync has completed.");
             }
 
             _server.Start(Endpoint);
@@ -220,6 +238,7 @@ public sealed class SimulatedDevice : IDisposable, IAsyncDisposable
             holding.CopyTo(Registers(SimulatedArea.Holding));
             input.CopyTo(Registers(SimulatedArea.Input));
             _online = false;
+            _stopInFlight = true;
             Disconnects++;
             return running;
         }
@@ -238,6 +257,35 @@ public sealed class SimulatedDevice : IDisposable, IAsyncDisposable
             var online = _online;
             _online = false;
             return (_server, online);
+        }
+    }
+
+    private void MarkStopCompleted()
+    {
+        lock (_gate)
+        {
+            _stopInFlight = false;
+        }
+    }
+
+    private async Task StopThenCompleteAsync(ModbusTcpServer server)
+    {
+        try
+        {
+            await StopOnDedicatedThreadAsync(server).ConfigureAwait(false);
+        }
+        finally
+        {
+            MarkStopCompleted();
+        }
+    }
+
+    // Test hook: the previous stop is still running, so GoOnline must refuse.
+    internal void SetStopInFlightForTests()
+    {
+        lock (_gate)
+        {
+            _stopInFlight = true;
         }
     }
 

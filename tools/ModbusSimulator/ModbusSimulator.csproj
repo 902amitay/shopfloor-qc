@@ -4,6 +4,9 @@
     <RootNamespace>ShopFloorQc.ModbusSimulator</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ShopFloorQc.Gateway.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="FluentModbus" />
   </ItemGroup>
 </Project>
