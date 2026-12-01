@@ -131,8 +131,10 @@ public class ReconnectSimulatorTests
         Assert.Equal(4.2, await NextValue(channel, "drop", cts.Token), 6);
         for (var i = 0; i < 3; i++)
         {
-            sim.SetValue(0, 5.0 + i);
+            // Write the new value only after the drop, so that reading it proves a read over a new connection (a value
+            // written before the drop could still be read over the old connection, just before it is closed).
             await sim.DropConnectionsAsync();
+            sim.SetValue(0, 5.0 + i);
             double value;
             do
             {
