@@ -4,7 +4,7 @@ using ShopFloorQc.Storage;
 
 namespace ShopFloorQc.Api;
 
-/// <summary>Read-only QC endpoints under /api/v1.</summary>
+/// <summary>QC endpoints under /api/v1 (reads, plus acknowledging alerts).</summary>
 public static class QcEndpoints
 {
     /// <summary>Map the endpoints.</summary>
@@ -33,6 +33,16 @@ public static class QcEndpoints
         api.MapGet("/violations", ListViolations)
             .WithName("ListViolations")
             .WithSummary("Rule violations detected by the gateway, newest first.");
+
+        api.MapGet("/alerts", ListAlerts)
+            .WithName("ListAlerts")
+            .WithSummary("Alerts raised from rule violations, newest first.");
+
+        api.MapPost("/alerts/{id:long}/acknowledge", AcknowledgeAlert)
+            .WithName("AcknowledgeAlert")
+            .WithSummary("Acknowledge an alert. Idempotent: a second acknowledgement returns the original record.")
+            .Accepts<AcknowledgeAlertRequest>("application/json")
+            .RequireAuthorization(ApiAuthentication.Policies.QualityEngineer);
 
         return app;
     }
@@ -128,6 +138,70 @@ public static class QcEndpoints
         var list = await store.ListViolationsAsync(device, characteristic, window, ct).ConfigureAwait(false);
         return TypedResults.Ok(list.Select(v => new ViolationDto(v.Device, v.Characteristic, v.Rule, ChartBuilder.RuleName(v.Rule), v.Value, v.Timestamp)).ToArray());
     }
+
+    internal static async Task<Results<Ok<AlertDto[]>, ValidationProblem>> ListAlerts(
+        string? state, string? device, DateTimeOffset? from, DateTimeOffset? to, int? limit, IQcStore store, CancellationToken ct)
+    {
+        var errors = new QueryValidation.Errors().Name("device", device, false);
+        var window = errors.Window(from, to, limit, 100, QueryValidation.MaxAlertLimit);
+        if (state is not null && !AlertStates.IsDefined(state))
+        {
+            errors.Add("state", "Must be 'Open' or 'Acknowledged'.");
+        }
+
+        if (!errors.IsValid)
+        {
+            return TypedResults.ValidationProblem(errors.AsDictionary());
+        }
+
+        var list = await store.ListAlertsAsync(state, device, window, ct).ConfigureAwait(false);
+        return TypedResults.Ok(list.Select(ToDto).ToArray());
+    }
+
+    internal static async Task<Results<Ok<AlertDto>, ValidationProblem, ProblemHttpResult>> AcknowledgeAlert(
+        long id, AcknowledgeAlertRequest? body, IQcStore store, TimeProvider time, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct)
+    {
+        var acknowledgedBy = TokenIdentity.IssuerAndSubject(user);
+        if (acknowledgedBy is null)
+        {
+            var missing = new QueryValidation.Errors();
+            missing.Add("acknowledgedBy", "The access token has no issuer and subject.");
+            return TypedResults.ValidationProblem(missing.AsDictionary());
+        }
+
+        string? note;
+        try
+        {
+            note = AlertFieldLimits.NormalizeNote(body?.Note);
+        }
+        catch (ArgumentException ex)
+        {
+            var errors = new QueryValidation.Errors();
+            errors.Add("note", ex.Message);
+            return TypedResults.ValidationProblem(errors.AsDictionary());
+        }
+
+        if (id <= 0)
+        {
+            return NotFound($"Alert '{id}' is unknown.");
+        }
+
+        var result = await store.AcknowledgeAlertAsync(id, acknowledgedBy, note, time.GetUtcNow(), ct).ConfigureAwait(false);
+        return result.Status switch
+        {
+            AcknowledgeAlertStatus.NotFound => NotFound($"Alert '{id}' is unknown."),
+            AcknowledgeAlertStatus.ConcurrencyConflict => TypedResults.Problem(
+                "The alert was updated by another request. Retry.",
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Conflict"),
+            AcknowledgeAlertStatus.Acknowledged or AcknowledgeAlertStatus.AlreadyAcknowledged => TypedResults.Ok(ToDto(result.Alert!)),
+            _ => throw new InvalidOperationException($"Unexpected acknowledgement status '{result.Status}'."),
+        };
+    }
+
+    private static AlertDto ToDto(AlertRecord a) => new(
+        a.Id, a.ViolationId, a.Device, a.Characteristic, a.Rule, ChartBuilder.RuleName(a.Rule), a.Severity,
+        a.Value, a.RaisedAt, a.State, a.AcknowledgedBy, a.AcknowledgedAt, a.Note);
 
     private static async Task<bool> ExistsAsync(IQcStore store, string device, string characteristic, CancellationToken ct)
         => (await store.ListCharacteristicsAsync(device, ct).ConfigureAwait(false)).Any(c => c.Characteristic == characteristic)

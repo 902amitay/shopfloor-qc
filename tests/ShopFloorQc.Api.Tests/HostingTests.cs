@@ -32,6 +32,10 @@ public class HostingTests
 
         public Task<IReadOnlyList<ViolationRecord>> ListViolationsAsync(string? device, string? characteristic, QueryWindow window, CancellationToken cancellationToken) => Fail<IReadOnlyList<ViolationRecord>>();
 
+        public Task<IReadOnlyList<AlertRecord>> ListAlertsAsync(string? state, string? device, QueryWindow window, CancellationToken cancellationToken) => Fail<IReadOnlyList<AlertRecord>>();
+
+        public Task<AcknowledgeAlertResult> AcknowledgeAlertAsync(long id, string acknowledgedBy, string? note, DateTimeOffset acknowledgedAt, CancellationToken cancellationToken) => Fail<AcknowledgeAlertResult>();
+
         public Task<bool> PingAsync(CancellationToken cancellationToken) => Fail<bool>();
     }
 

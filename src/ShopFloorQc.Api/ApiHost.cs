@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using ShopFloorQc.Storage;
 using ShopFloorQc.Storage.Postgres;
 
@@ -36,6 +37,7 @@ public static class ApiHost
         NetworkExposure.EnsureLoopbackOnly(builder.Configuration); // first: exposure problems are reported before auth problems
         ApiAuthentication.EnsureConfigured(builder.Configuration, builder.Environment);
         services.AddSingleton<BoundAddressGuard>();
+        services.TryAddSingleton(TimeProvider.System);
 
         // Storage:Provider = InMemory (default) or Postgres (ConnectionStrings:ShopFloorQc from env/user-secrets).
         var provider = services.AddQcStorage(builder.Configuration, StorageProvider.InMemory);

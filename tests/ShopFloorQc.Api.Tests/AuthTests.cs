@@ -102,7 +102,7 @@ public class AuthTests
         await using var factory = Anonymous();
         var token = TestJwt.Create([role]);
 
-        foreach (var url in new[] { DevicesUrl, "/api/v1/devices/press-01/characteristics", "/api/v1/violations" })
+        foreach (var url in new[] { DevicesUrl, "/api/v1/devices/press-01/characteristics", "/api/v1/violations", "/api/v1/alerts" })
         {
             using var response = await GetWithToken(factory, url, token);
             Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NotFound, $"{url}: {response.StatusCode}");

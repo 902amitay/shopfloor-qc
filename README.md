@@ -68,8 +68,8 @@ and flags out-of-control signals while the parts are still being made, without w
   polling never blocks on the database ([docs/STORAGE.md](docs/STORAGE.md)).
 
 **Web API** (`src/ShopFloorQc.Api`)
-- Read-only ASP.NET Core minimal API: devices, characteristics, measurements, individuals-chart state with rule hits,
-  and violations ([docs/API.md](docs/API.md)).
+- ASP.NET Core minimal API: devices, characteristics, measurements, individuals-chart state with rule hits,
+  violations, and alerts with acknowledgement ([docs/API.md](docs/API.md)).
 - RFC 9457 problem details, input validation, OpenAPI document, `/health` (readiness) and `/health/live` (liveness).
 - Start-up network exposure guard (see [Security](#security)).
 
@@ -114,7 +114,7 @@ flowchart LR
 
 | Component | Path | Responsibility |
 |---|---|---|
-| Gateway | `src/ShopFloorQc.Gateway` | Polls devices, evaluates SPC, writes measurements, limits, violations and device status |
+| Gateway | `src/ShopFloorQc.Gateway` | Polls devices, evaluates SPC, writes measurements, limits, violations (and their alerts) and device status |
 | SPC library | `src/ShopFloorQc.Spc` | Pure, dependency-free statistics: control limits, capability, rules |
 | Storage contract | `src/ShopFloorQc.Storage` | `IQcStore` boundary and in-memory implementation |
 | PostgreSQL store | `src/ShopFloorQc.Storage.Postgres` | EF Core `DbContext`, migrations, `IQcStore` over Npgsql |
@@ -286,9 +286,11 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/measurements` | Measurements in a time window (`from`, `to`, `limit`) |
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/chart` | Individuals chart: limits, points, moving ranges, rule hits, status |
 | GET | `/api/v1/violations` | Stored rule violations, newest first |
+| GET | `/api/v1/alerts` | Alerts from rule violations, newest first (`state`, `device`, `from`, `to`, `limit`) |
+| POST | `/api/v1/alerts/{id}/acknowledge` | Acknowledge an alert (`QualityEngineer` or `Admin`; optional `note`) |
 | GET | `/health`, `/health/live` | Readiness and liveness (anonymous, status only) |
 
-Every `/api/v1` endpoint requires a bearer token with a read role (`Viewer`, `QualityEngineer` or `Admin`);
+Every `/api/v1` read endpoint requires a bearer token with a read role (`Viewer`, `QualityEngineer` or `Admin`). Acknowledging an alert requires `QualityEngineer` or `Admin`;
 missing or invalid tokens get 401, valid tokens without a read role get 403, both as problem details. Clients over the
 rate limit get 429 with `Retry-After`; requests that exceed the timeout get 504.
 
@@ -342,7 +344,7 @@ The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
 - [ ] Deterministic gateway/simulator integration tests ([#44](https://github.com/902amitay/shopfloor-qc/issues/44))
 - [ ] SignalR live stream ([#12](https://github.com/902amitay/shopfloor-qc/issues/12)) and live control charts in the dashboard ([#13](https://github.com/902amitay/shopfloor-qc/issues/13), [#27](https://github.com/902amitay/shopfloor-qc/issues/27))
 - [ ] X-bar/S and I-MR charts, Pp/Ppk, configurable Western Electric / Nelson rule sets ([#7](https://github.com/902amitay/shopfloor-qc/issues/7), [#8](https://github.com/902amitay/shopfloor-qc/issues/8), [#10](https://github.com/902amitay/shopfloor-qc/issues/10))
-- [ ] Alerts with acknowledge flow and pluggable notifiers ([#16](https://github.com/902amitay/shopfloor-qc/issues/16)-[#19](https://github.com/902amitay/shopfloor-qc/issues/19))
+- [x] Alert model and acknowledge API ([#16](https://github.com/902amitay/shopfloor-qc/issues/16)); dashboard list, notifiers and de-duplication still open ([#17](https://github.com/902amitay/shopfloor-qc/issues/17)-[#19](https://github.com/902amitay/shopfloor-qc/issues/19))
 
 Out of scope for the MVP: writing to devices, PLC programming, ERP/MES integration.
 

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using ShopFloorQc.Storage;
 
 namespace ShopFloorQc.Storage.Postgres;
 
@@ -16,6 +17,8 @@ public sealed class QcDbContext(DbContextOptions<QcDbContext> options) : DbConte
     internal DbSet<LimitsEntity> Limits => Set<LimitsEntity>();
 
     internal DbSet<DeviceStatusEntity> DeviceStatuses => Set<DeviceStatusEntity>();
+
+    internal DbSet<AlertEntity> Alerts => Set<AlertEntity>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -68,6 +71,32 @@ public sealed class QcDbContext(DbContextOptions<QcDbContext> options) : DbConte
             e.Property(x => x.LastFreshUpdate).HasColumnName("last_fresh_update");
             e.Property(x => x.ConsecutiveFailures).HasColumnName("consecutive_failures");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        });
+
+        modelBuilder.Entity<AlertEntity>(e =>
+        {
+            e.ToTable("alerts", t =>
+            {
+                t.HasCheckConstraint("ck_alerts_rule", "rule BETWEEN 1 AND 4");
+                t.HasCheckConstraint("ck_alerts_severity", "severity IN ('High', 'Medium')");
+                t.HasCheckConstraint("ck_alerts_state", "state IN ('Open', 'Acknowledged')");
+            });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.ViolationId).HasColumnName("violation_id");
+            e.HasIndex(x => x.ViolationId).IsUnique().HasDatabaseName("ix_alerts_violation_id");
+            e.HasOne<ViolationEntity>().WithMany().HasForeignKey(x => x.ViolationId).OnDelete(DeleteBehavior.Restrict);
+            Names(e);
+            e.Property(x => x.Rule).HasColumnName("rule");
+            e.Property(x => x.Severity).HasColumnName("severity").HasMaxLength(16);
+            e.Property(x => x.Value).HasColumnName("value");
+            e.Property(x => x.RaisedAt).HasColumnName("raised_at");
+            e.Property(x => x.State).HasColumnName("state").HasMaxLength(16);
+            e.Property(x => x.AcknowledgedBy).HasColumnName("acknowledged_by").HasMaxLength(AlertFieldLimits.AcknowledgedByMaxLength);
+            e.Property(x => x.AcknowledgedAt).HasColumnName("acknowledged_at");
+            e.Property(x => x.Note).HasColumnName("note").HasMaxLength(AlertFieldLimits.NoteMaxLength);
+            e.HasIndex(x => new { x.State, x.RaisedAt }).HasDatabaseName("ix_alerts_state_raised_at");
+            // xmin is a PostgreSQL system column; it is not created by the migration.
+            e.Property(x => x.Xmin).HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
         });
     }
 

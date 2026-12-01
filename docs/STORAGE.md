@@ -10,13 +10,14 @@ The gateway writes and the Web API reads through `IQcStore` (`src/ShopFloorQc.St
 
 ## Schema
 
-Created by the EF Core migration `InitialSchema` (`src/ShopFloorQc.Storage.Postgres/Migrations`). snake_case names, timestamps
+Created by the EF Core migrations in `src/ShopFloorQc.Storage.Postgres/Migrations`. snake_case names, timestamps
 as `timestamptz` in UTC.
 
 | Table | Key | Columns | Indexes / constraints |
 |---|---|---|---|
 | `measurements` | `id` identity | device, characteristic, value, ts | `(device, characteristic, ts)` |
 | `violations` | `id` identity | device, characteristic, rule, value, ts | `(device, characteristic, ts)`, `(ts)`, `rule BETWEEN 1 AND 4` |
+| `alerts` | `id` identity | violation_id (unique FK to `violations`), device, characteristic, rule, severity, value, raised_at, state, acknowledged_by, acknowledged_at, note | `(state, raised_at)`, unique `violation_id`, `rule BETWEEN 1 AND 4`, `severity IN ('High','Medium')`, `state IN ('Open','Acknowledged')`; PostgreSQL `xmin` is the concurrency token. `AlertAcknowledge` backfills an open alert for each existing violation. Severity is High for rule 1 and Medium for rules 2-4 (#10) |
 | `spc_limits` | `(device, characteristic)` | center, sigma, ucl, lcl, mr_ucl, baseline_size, established_at | `sigma > 0` |
 | `device_status` | `device` | state, last_success, last_fresh_update, consecutive_failures, updated_at | - |
 
@@ -54,7 +55,7 @@ Storage__Provider=Postgres dotnet run --project src/ShopFloorQc.Api
 For a reviewed deployment, generate the SQL instead of migrating from the app:
 `dotnet ef migrations script --idempotent --project src/ShopFloorQc.Storage.Postgres`.
 
-Use a least-privilege database role for the hosts (DML on these four tables; DDL only for the role that runs migrations); tracked in #43.
+Use a least-privilege database role for the hosts (DML on these five tables; DDL only for the role that runs migrations); tracked in #43.
 
 ## Gateway write path
 
@@ -62,7 +63,7 @@ Use a least-privilege database role for the hosts (DML on these four tables; DDL
 `PersistenceBuffer` without blocking. `PersistenceService` flushes batches every `FlushIntervalMs` and writes device
 status snapshots every `StatusIntervalMs`. A failed batch is retried with backoff and then dropped; drops and write
 errors are counted (`shopfloorqc.gateway.persistence.dropped`, `shopfloorqc.gateway.persistence.write_errors`) and the
-`persistence` health check is Degraded while writes fail. A database outage never stops polling or SPC. On shutdown a
+`persistence` health check is Degraded while writes fail. Writing a violation also inserts its open alert in the same transaction. A database outage never stops polling or SPC. On shutdown a
 final flush runs for up to 5 s.
 
 ## Tests

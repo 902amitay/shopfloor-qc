@@ -31,7 +31,7 @@ public class SchemaTests
         var tables = await context.Database
             .SqlQuery<string>($"SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name")
             .ToListAsync();
-        Assert.Equal(["__EFMigrationsHistory", "device_status", "measurements", "spc_limits", "violations"], tables);
+        Assert.Equal(["__EFMigrationsHistory", "alerts", "device_status", "measurements", "spc_limits", "violations"], tables);
     }
 
     [PostgresFact]

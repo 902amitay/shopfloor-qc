@@ -22,6 +22,8 @@ public class InMemoryStoreContractTests
 
     [Fact] public Task Violations_NewestFirst_Filtered_Windowed_Limited() => StoreContract.Violations_NewestFirst_Filtered_Windowed_Limited(_store);
 
+    [Fact] public Task Alerts_CreatedWithViolations_FilteredPagedAndAcknowledged() => StoreContract.Alerts_CreatedWithViolations_FilteredPagedAndAcknowledged(_store);
+
     [Fact] public Task EmptyBatches_AreNoOps_AndPingSucceeds() => StoreContract.EmptyBatches_AreNoOps_AndPingSucceeds(_store);
 }
 
@@ -51,6 +53,8 @@ public class PostgresStoreContractTests
     [PostgresFact] public Task DeviceStatus_Upsert_Replaces_OrderedOrdinal() => Run(StoreContract.DeviceStatus_Upsert_Replaces_OrderedOrdinal);
 
     [PostgresFact] public Task Violations_NewestFirst_Filtered_Windowed_Limited() => Run(StoreContract.Violations_NewestFirst_Filtered_Windowed_Limited);
+
+    [PostgresFact] public Task Alerts_CreatedWithViolations_FilteredPagedAndAcknowledged() => Run(StoreContract.Alerts_CreatedWithViolations_FilteredPagedAndAcknowledged);
 
     [PostgresFact] public Task EmptyBatches_AreNoOps_AndPingSucceeds() => Run(StoreContract.EmptyBatches_AreNoOps_AndPingSucceeds);
 }

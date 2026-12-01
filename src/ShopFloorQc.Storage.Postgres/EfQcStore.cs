@@ -44,15 +44,31 @@ public sealed class EfQcStore(IDbContextFactory<QcDbContext> contextFactory) : I
         var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            db.Violations.AddRange(violations.Select(v => new ViolationEntity
+            // Violations and their alerts are written in one transaction so a crash cannot leave a violation without an alert.
+            await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            var entities = violations.Select(v => new ViolationEntity
             {
                 Device = v.Device,
                 Characteristic = v.Characteristic,
                 Rule = checked((short)v.Rule),
                 Value = v.Value,
                 Timestamp = v.Timestamp.ToUniversalTime(),
+            }).ToList();
+            db.Violations.AddRange(entities);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            db.Alerts.AddRange(entities.Select(v => new AlertEntity
+            {
+                ViolationId = v.Id,
+                Device = v.Device,
+                Characteristic = v.Characteristic,
+                Rule = v.Rule,
+                Severity = AlertSeverity.FromRule(v.Rule),
+                Value = v.Value,
+                RaisedAt = v.Timestamp,
+                State = AlertStates.Open,
             }));
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -215,6 +231,90 @@ public sealed class EfQcStore(IDbContextFactory<QcDbContext> contextFactory) : I
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<AlertRecord>> ListAlertsAsync(string? state, string? device, QueryWindow window, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            var query = db.Alerts.AsNoTracking();
+            if (state is not null)
+            {
+                query = query.Where(a => a.State == state);
+            }
+
+            if (device is not null)
+            {
+                query = query.Where(a => a.Device == device);
+            }
+
+            if (window.From is { } from)
+            {
+                var f = from.ToUniversalTime();
+                query = query.Where(a => a.RaisedAt >= f);
+            }
+
+            if (window.To is { } to)
+            {
+                var t = to.ToUniversalTime();
+                query = query.Where(a => a.RaisedAt < t);
+            }
+
+            return await query
+                .OrderByDescending(a => a.RaisedAt)
+                .ThenByDescending(a => a.Id)
+                .Take(window.Limit)
+                .Select(a => new AlertRecord(
+                    a.Id, a.ViolationId, a.Device, a.Characteristic, a.Rule, a.Severity, a.Value,
+                    a.RaisedAt, a.State, a.AcknowledgedBy, a.AcknowledgedAt, a.Note))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<AcknowledgeAlertResult> AcknowledgeAlertAsync(long id, string acknowledgedBy, string? note, DateTimeOffset acknowledgedAt, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(acknowledgedBy);
+        if (acknowledgedBy.Length > AlertFieldLimits.AcknowledgedByMaxLength)
+        {
+            throw new ArgumentException($"Must be at most {AlertFieldLimits.AcknowledgedByMaxLength} characters.", nameof(acknowledgedBy));
+        }
+
+        note = AlertFieldLimits.NormalizeNote(note);
+        var at = acknowledgedAt.ToUniversalTime();
+        var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            var alert = await db.Alerts.FirstOrDefaultAsync(a => a.Id == id, cancellationToken).ConfigureAwait(false);
+            if (alert is null)
+            {
+                return new AcknowledgeAlertResult(AcknowledgeAlertStatus.NotFound, null);
+            }
+
+            if (alert.State == AlertStates.Acknowledged)
+            {
+                return new AcknowledgeAlertResult(AcknowledgeAlertStatus.AlreadyAcknowledged, ToRecord(alert));
+            }
+
+            alert.State = AlertStates.Acknowledged;
+            alert.AcknowledgedBy = acknowledgedBy;
+            alert.AcknowledgedAt = at;
+            alert.Note = note;
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return new AcknowledgeAlertResult(AcknowledgeAlertStatus.ConcurrencyConflict, null);
+            }
+
+            return new AcknowledgeAlertResult(AcknowledgeAlertStatus.Acknowledged, ToRecord(alert));
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<bool> PingAsync(CancellationToken cancellationToken)
     {
         var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -240,4 +340,19 @@ public sealed class EfQcStore(IDbContextFactory<QcDbContext> contextFactory) : I
 
         return query;
     }
+
+    private static AlertRecord ToRecord(AlertEntity a) => new(
+        a.Id,
+        a.ViolationId,
+        a.Device,
+        a.Characteristic,
+        a.Rule,
+        a.Severity,
+        a.Value,
+        a.RaisedAt,
+        a.State,
+        a.AcknowledgedBy,
+        a.AcknowledgedAt,
+        a.Note);
+
 }

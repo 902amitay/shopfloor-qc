@@ -159,6 +159,10 @@ public class PersistenceTests
 
         public Task<IReadOnlyList<ViolationRecord>> ListViolationsAsync(string? device, string? characteristic, QueryWindow window, CancellationToken cancellationToken) => Inner.ListViolationsAsync(device, characteristic, window, cancellationToken);
 
+        public Task<IReadOnlyList<AlertRecord>> ListAlertsAsync(string? state, string? device, QueryWindow window, CancellationToken cancellationToken) => Inner.ListAlertsAsync(state, device, window, cancellationToken);
+
+        public Task<AcknowledgeAlertResult> AcknowledgeAlertAsync(long id, string acknowledgedBy, string? note, DateTimeOffset acknowledgedAt, CancellationToken cancellationToken) => Inner.AcknowledgeAlertAsync(id, acknowledgedBy, note, acknowledgedAt, cancellationToken);
+
         public Task<bool> PingAsync(CancellationToken cancellationToken) => Task.FromResult(true);
     }
 }

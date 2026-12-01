@@ -50,7 +50,7 @@ public static class ApiAuthentication
         /// <summary>Read access to QC data.</summary>
         public const string Viewer = "Viewer";
 
-        /// <summary>Reserved for future write operations (re-baseline, acknowledge alerts).</summary>
+        /// <summary>Acknowledges alerts; later write operations (re-baseline) will also use this role.</summary>
         public const string QualityEngineer = "QualityEngineer";
 
         /// <summary>Reserved for administration.</summary>
@@ -63,7 +63,7 @@ public static class ApiAuthentication
         /// <summary>Reads: Viewer, QualityEngineer or Admin.</summary>
         public const string Viewer = "Viewer";
 
-        /// <summary>Reserved (no endpoint uses it yet): QualityEngineer or Admin.</summary>
+        /// <summary>Acknowledging alerts: QualityEngineer or Admin.</summary>
         public const string QualityEngineer = "QualityEngineer";
 
         /// <summary>Reserved (no endpoint uses it yet): Admin.</summary>
