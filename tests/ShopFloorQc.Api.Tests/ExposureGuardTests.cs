@@ -75,6 +75,11 @@ public class ExposureGuardTests
         }
 
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        foreach (var (key, value) in TestJwt.EnvironmentVariables)
+        {
+            psi.Environment[key] = value; // authentication configured, so only the exposure guard can refuse
+        }
+
         foreach (var (key, value) in env)
         {
             psi.Environment[key] = value;
@@ -145,7 +150,7 @@ public class ExposureGuardTests
         var run = await RunApiAsync(env, args);
 
         Assert.NotEqual(0, run.ExitCode);
-        Assert.Contains("Refusing to", run.Output, StringComparison.Ordinal);
+        Assert.Matches("Refusing to start: .*(not loopback|binds all interfaces)", run.Output);
         Assert.DoesNotContain("Now listening on", run.Output, StringComparison.Ordinal);
     }
 
@@ -155,7 +160,7 @@ public class ExposureGuardTests
         var run = await RunApiAsync(new Dictionary<string, string> { ["ASPNETCORE_HTTPS_PORTS"] = FreeLoopbackPort().ToString(System.Globalization.CultureInfo.InvariantCulture) }, []);
 
         Assert.NotEqual(0, run.ExitCode);
-        Assert.Contains("Refusing to", run.Output, StringComparison.Ordinal);
+        Assert.Matches("Refusing to start: .*(not loopback|binds all interfaces)", run.Output);
         Assert.DoesNotContain("Now listening on", run.Output, StringComparison.Ordinal);
     }
 
@@ -209,6 +214,7 @@ public class ExposureGuardTests
     private static WebApplication BuildInProcess(Action<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions> listen, IReadOnlyDictionary<string, string?>? settings = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production", ContentRootPath = ApiProjectDir, ApplicationName = typeof(Program).Assembly.GetName().Name });
+        builder.Configuration.AddInMemoryCollection(TestJwt.Settings.Select(kv => new KeyValuePair<string, string?>(kv.Key, kv.Value)));
         builder.Configuration.AddInMemoryCollection(settings ?? new Dictionary<string, string?>());
         builder.AddShopFloorApi();
         builder.WebHost.ConfigureKestrel(listen); // code-level binding: invisible to the configuration check

@@ -129,21 +129,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compose refuses to start without a database password
+      - name: Compose refuses to start without a database password or JWT signing key
         run: |
-          # .env.example ships an empty POSTGRES_PASSWORD; compose must refuse it (and an unset one).
-          if docker compose --env-file .env.example config --quiet 2> refused.txt; then
-            echo "::error::compose accepted the empty POSTGRES_PASSWORD from .env.example"; exit 1
-          fi
-          cat refused.txt
-          grep -q "POSTGRES_PASSWORD" refused.txt
-      - name: Create .env from .env.example with a random password
+          # .env.example ships an empty POSTGRES_PASSWORD and API_JWT_SIGNING_KEY; compose must refuse each one.
+          expect_refusal() { # $1 = env file, $2 = variable that must be named in the error
+            if docker compose --env-file "$1" config --quiet 2> refused.txt; then
+              echo "::error::compose accepted an empty $2"; exit 1
+            fi
+            cat refused.txt
+            grep -q "$2" refused.txt
+          }
+          sed "s/^API_JWT_SIGNING_KEY=.*/API_JWT_SIGNING_KEY=placeholder/" .env.example > only-password-empty.env
+          expect_refusal only-password-empty.env POSTGRES_PASSWORD
+          sed "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=placeholder/" .env.example > only-key-empty.env
+          expect_refusal only-key-empty.env API_JWT_SIGNING_KEY
+          rm -f only-*.env refused.txt
+      - name: Create .env from .env.example with a random password and signing key
         run: |
           cp .env.example .env
           pw="$(openssl rand -hex 24)"
+          key="$(openssl rand -base64 32)"
           echo "::add-mask::$pw"
+          echo "::add-mask::$key"
           sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$pw/" .env
+          sed -i "s|^API_JWT_SIGNING_KEY=.*|API_JWT_SIGNING_KEY=$key|" .env
           if ! grep -Eq '^POSTGRES_PASSWORD=.{32,}$' .env; then echo "::error::POSTGRES_PASSWORD not set in .env"; exit 1; fi
+          if ! grep -Eq '^API_JWT_SIGNING_KEY=.{44,}$' .env; then echo "::error::API_JWT_SIGNING_KEY not set in .env"; exit 1; fi
       - name: Validate compose file
         run: docker compose config --quiet
       - name: Build images
@@ -178,10 +189,21 @@ jobs:
           done
           ss -ltn | grep -E ':(5080|5173) ' | tee ports.txt
           if grep -Ev '127\.0\.0\.1:(5080|5173) ' ports.txt | grep -q .; then echo "::error::non-loopback listener"; exit 1; fi
+          # Authentication (#20): 401 without a token, 403 without a read role, 200 for Viewer; ProblemDetails bodies.
+          viewer="$(tools/dev-token.sh Viewer 15)"
+          nobody="$(tools/dev-token.sh Nobody 15)"
+          echo "::add-mask::$viewer"
+          echo "::add-mask::$nobody"
+          test "$(code http://127.0.0.1:5080/api/v1/devices)" = "401"
+          curl -s -o /dev/null -w '%{content_type}\n' http://127.0.0.1:5080/api/v1/devices | grep -q 'application/problem+json'
+          test "$(code -H "Authorization: Bearer $nobody" http://127.0.0.1:5080/api/v1/devices)" = "403"
+          test "$(code -H "Authorization: Bearer $viewer" http://127.0.0.1:5080/api/v1/devices)" = "200"
+          echo "401/403/200 for no token / no read role / Viewer OK"
           # End to end: simulator -> gateway -> PostgreSQL -> API.
+          auth=(-H "Authorization: Bearer $viewer")
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:5080/api/v1/devices/sim-01/characteristics | grep -q '"measurementCount"'; then
-              curl -fsS http://127.0.0.1:5080/api/v1/devices; echo; echo "sim-01 data reached the API"; exit 0
+            if curl -fsS "${auth[@]}" http://127.0.0.1:5080/api/v1/devices/sim-01/characteristics | grep -q '"measurementCount"'; then
+              curl -fsS "${auth[@]}" http://127.0.0.1:5080/api/v1/devices; echo; echo "sim-01 data reached the API"; exit 0
             fi
             sleep 2
           done

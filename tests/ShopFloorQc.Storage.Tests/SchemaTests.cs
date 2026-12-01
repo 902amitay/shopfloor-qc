@@ -168,6 +168,30 @@ public class StorageRegistrationTests
         Assert.DoesNotContain(example, l => l.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal) && l.Length > "POSTGRES_PASSWORD=".Length);
     }
 
+    [Fact]
+    public void Compose_ApiAuthentication_ComesOnlyFromRequiredVariables()
+    {
+        var root = FindRepoRoot();
+        var compose = File.ReadAllText(Path.Combine(root, "compose.yaml"));
+        var example = File.ReadAllLines(Path.Combine(root, ".env.example"));
+
+        // The API runs as Production in compose, so all four bearer settings must be present and required (#20).
+        foreach (var (key, variable) in new[]
+        {
+            ("Authentication__Schemes__Bearer__ValidIssuer", "API_JWT_ISSUER"),
+            ("Authentication__Schemes__Bearer__ValidAudiences__0", "API_JWT_AUDIENCE"),
+            ("Authentication__Schemes__Bearer__SigningKeys__0__Issuer", "API_JWT_ISSUER"),
+            ("Authentication__Schemes__Bearer__SigningKeys__0__Value", "API_JWT_SIGNING_KEY"),
+        })
+        {
+            Assert.Matches($@"(?m)^\s+{key}: \$\{{{variable}:\?[^}}]+\}}\s*$", compose);
+        }
+
+        // The committed example leaves the signing key empty, so compose refuses to start until it is set.
+        Assert.Contains("API_JWT_SIGNING_KEY=", example);
+        Assert.DoesNotContain(example, l => l.StartsWith("API_JWT_SIGNING_KEY=", StringComparison.Ordinal) && l.Length > "API_JWT_SIGNING_KEY=".Length);
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

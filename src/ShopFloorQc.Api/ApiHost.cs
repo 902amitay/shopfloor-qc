@@ -18,7 +18,8 @@ public static class ApiHost
         services.AddOptions<ApiOptions>().Bind(builder.Configuration.GetSection(ApiOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         services.AddProblemDetails();
-        services.AddOpenApi();
+        services.AddOpenApi(o => o.AddDocumentTransformer((document, _, _) => ApiAuthentication.AddBearerSecurityScheme(document)));
+        services.AddShopFloorAuthentication();
         services.AddHealthChecks().AddCheck<StoreHealthCheck>("store", tags: ["ready"]);
         services.Configure<KestrelServerOptions>(o => o.AddServerHeader = false);
 
@@ -31,7 +32,8 @@ public static class ApiHost
         }
 
         services.PostConfigure<HostFilteringOptions>(o => o.IncludeFailureMessage = false);
-        NetworkExposure.EnsureLoopbackOnly(builder.Configuration);
+        NetworkExposure.EnsureLoopbackOnly(builder.Configuration); // first: exposure problems are reported before auth problems
+        ApiAuthentication.EnsureConfigured(builder.Configuration, builder.Environment);
         services.AddSingleton<BoundAddressGuard>();
 
         // Storage:Provider = InMemory (default) or Postgres (ConnectionStrings:ShopFloorQc from env/user-secrets).
@@ -74,15 +76,22 @@ public static class ApiHost
         });
         app.UseStatusCodePages();  // bare 4xx/5xx (e.g. unmatched routes, rejected Host) -> problem details
         app.UseHostFiltering();
+        app.UseAuthentication();
+        app.UseAuthorization(); // fallback policy: authenticated user required unless an endpoint allows anonymous
 
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>($"{ApiOptions.SectionName}:{nameof(ApiOptions.ExposeOpenApi)}"))
         {
-            app.MapOpenApi(); // /openapi/v1.json
+            var openApi = app.MapOpenApi(); // /openapi/v1.json
+            if (app.Environment.IsDevelopment())
+            {
+                openApi.AllowAnonymous(); // outside Development the document needs a token (fallback policy)
+            }
         }
 
         // Status-only responses: health details (device names, errors) are not exposed over HTTP.
-        app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+        // Both are anonymous (container health checks and load balancers have no token) and status-only.
+        app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapQcEndpoints();
         return app;
     }
