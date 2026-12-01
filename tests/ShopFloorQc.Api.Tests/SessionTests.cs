@@ -619,6 +619,52 @@ public class SessionTests
         }
     }
 
+    public static TheoryData<string> ReservedRoleClaimTypeValues
+    {
+        get
+        {
+            var data = new TheoryData<string>();
+            foreach (var name in ApiAuthentication.ReservedRoleClaimTypes)
+            {
+                data.Add(name);
+                data.Add(name.ToUpperInvariant());
+                data.Add(" " + name + " ");
+            }
+
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ReservedRoleClaimTypeValues))]
+    public void Host_ReservedRoleClaimType_RefusesToStart(string value)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [ApiAuthentication.RoleClaimTypeKey] = value,
+        }).Build();
+        var ex = Assert.Throws<InvalidOperationException>(() => ApiAuthentication.EnsureRoleClaimType(config));
+        Assert.Contains("reserved", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("RoleClaimType", ex.Message, StringComparison.Ordinal);
+
+        using var factory = LoginFactory(extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = value });
+        var hostEx = Record.Exception(() =>
+        {
+            using var client = Client(factory);
+        });
+        Assert.NotNull(hostEx);
+        Assert.Contains("reserved", hostEx.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("RoleClaimType", hostEx.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Host_TrimmedNonReservedRoleClaimType_Starts()
+    {
+        using var factory = LoginFactory(extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = "  roles  " });
+        using var client = Client(factory);
+        Assert.NotNull(client);
+    }
+
     [Fact]
     public async Task UriRoleOnlyToken_Gets403_OnBearerAndOnSession()
     {
@@ -704,29 +750,39 @@ public class SessionTests
             || string.IsNullOrEmpty(doc.RootElement.GetProperty("role").GetString()));
     }
 
-    public static TheoryData<string, string, string> RoleClaimAgreementCases => new()
+    public static TheoryData<string, string, string[]> RoleClaimAgreementCases => new()
     {
-        { "role", "role", Roles.Viewer },
-        { "role", "roles", Roles.Viewer },
-        { "role", ClaimTypes.Role, Roles.Viewer },
-        { "role", "role", Roles.QualityEngineer },
-        { "role", "roles", Roles.QualityEngineer },
-        { "role", ClaimTypes.Role, Roles.QualityEngineer },
-        { "roles", "roles", Roles.Viewer },
-        { "roles", "role", Roles.Viewer },
-        { "roles", ClaimTypes.Role, Roles.Viewer },
-        { "roles", "roles", Roles.QualityEngineer },
-        { "roles", "role", Roles.QualityEngineer },
-        { "roles", ClaimTypes.Role, Roles.QualityEngineer },
+        { "role", "role", [Roles.Viewer] },
+        { "role", "roles", [Roles.Viewer] },
+        { "role", ClaimTypes.Role, [Roles.Viewer] },
+        { "role", "role", [Roles.QualityEngineer] },
+        { "role", "roles", [Roles.QualityEngineer] },
+        { "role", ClaimTypes.Role, [Roles.QualityEngineer] },
+        { "role", "role", [Roles.Admin] },
+        { "role", "roles", [Roles.Admin] },
+        { "role", ClaimTypes.Role, [Roles.Admin] },
+        { "roles", "roles", [Roles.Viewer] },
+        { "roles", "role", [Roles.Viewer] },
+        { "roles", ClaimTypes.Role, [Roles.Viewer] },
+        { "roles", "roles", [Roles.QualityEngineer] },
+        { "roles", "role", [Roles.QualityEngineer] },
+        { "roles", ClaimTypes.Role, [Roles.QualityEngineer] },
+        { "roles", "roles", [Roles.Admin] },
+        { "roles", "role", [Roles.Admin] },
+        { "roles", ClaimTypes.Role, [Roles.Admin] },
+        { "role", "role", [Roles.Viewer, Roles.QualityEngineer] },
+        { "roles", "roles", [Roles.Viewer, Roles.QualityEngineer] },
+        { "role", "roles", [Roles.Viewer, Roles.QualityEngineer] },
+        { "roles", "role", [Roles.Viewer, Roles.QualityEngineer] },
     };
 
     [Theory]
     [MemberData(nameof(RoleClaimAgreementCases))]
-    public async Task SessionDoesNotGainARoleBearerLacks(string configuredType, string tokenClaimType, string role)
+    public async Task SessionDoesNotGainARoleBearerLacks(string configuredType, string tokenClaimType, string[] roles)
     {
         var store = await StoreWithAlert();
         await using var factory = LoginFactory(store, extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = configuredType });
-        var token = TestJwt.Create([role], roleClaimType: tokenClaimType);
+        var token = TestJwt.Create(roles, roleClaimType: tokenClaimType);
         using var bearer = await BearerGet(factory, token);
         using var client = Client(factory);
         using var login = await client.SendAsync(LoginMessage(token));
@@ -739,7 +795,7 @@ public class SessionTests
             Assert.Equal(HttpStatusCode.Forbidden, cookie.StatusCode);
         }
 
-        if (role == Roles.QualityEngineer)
+        if (roles.Contains(Roles.QualityEngineer) || roles.Contains(Roles.Admin))
         {
             using var bearerAck = await BearerAck(factory, store, token);
             using var sessionAck = await CookieAck(factory, store, sessionJwt, await CsrfFromBody(login));
@@ -749,6 +805,51 @@ public class SessionTests
                 Assert.Equal(HttpStatusCode.Forbidden, sessionAck.StatusCode);
             }
         }
+    }
+
+    [Theory]
+    [InlineData("role", "role")]
+    [InlineData("roles", "roles")]
+    public async Task MixedConfiguredAndUriRoleClaims_HonorOnlyConfiguredType(string configuredType, string tokenClaimType)
+    {
+        var store = await StoreWithAlert();
+        await using var factory = LoginFactory(store, extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = configuredType });
+        var token = TestJwt.Create(
+            [Roles.Viewer],
+            roleClaimType: tokenClaimType,
+            extraClaims: new Dictionary<string, object> { [ClaimTypes.Role] = Roles.Admin });
+
+        using var bearer = await BearerGet(factory, token);
+        Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
+        using var bearerAck = await BearerAck(factory, store, token);
+        await AssertProblem(bearerAck, HttpStatusCode.Forbidden);
+
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(token));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        using var loginBody = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
+        Assert.Equal(Roles.Viewer, loginBody.RootElement.GetProperty("role").GetString());
+
+        var sessionJwt = SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName));
+        var issued = new JsonWebToken(sessionJwt);
+        Assert.True(issued.TryGetClaim(configuredType, out var configuredClaim));
+        Assert.Equal(Roles.Viewer, configuredClaim.Value);
+        Assert.False(issued.TryGetClaim(ClaimTypes.Role, out var uriClaim) && uriClaim.Value == Roles.Admin);
+        Assert.DoesNotContain(
+            issued.Claims,
+            c => string.Equals(c.Value, Roles.Admin, StringComparison.Ordinal)
+                && (c.Type == configuredType || c.Type == ClaimTypes.Role));
+
+        using var cookie = await CookieGet(factory, sessionJwt);
+        Assert.Equal(HttpStatusCode.OK, cookie.StatusCode);
+        using var session = await CookieGet(factory, sessionJwt, "/api/v1/session");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        using var doc = JsonDocument.Parse(await session.Content.ReadAsStringAsync());
+        Assert.Equal(Roles.Viewer, doc.RootElement.GetProperty("role").GetString());
+
+        using var sessionAck = await CookieAck(factory, store, sessionJwt, await CsrfFromBody(login));
+        await AssertProblem(sessionAck, HttpStatusCode.Forbidden);
+        Assert.Equal(AlertStates.Open, Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).State);
     }
 
 

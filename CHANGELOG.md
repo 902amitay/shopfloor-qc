@@ -34,6 +34,9 @@ All notable changes to this project are documented here. The format follows [Kee
   accepted as the subject (only JWT `sub`, with `iss`).
 
 ### Changed
+- `Authentication:RoleClaimType` is trimmed before it is used and validated. After that trim, reserved JWT
+  registered claim names (`sub`, `iss`, `aud`, `exp`, `nbf`, `iat`, `jti`) are refused at start-up,
+  case-insensitively.
 - Session and Bearer authentication accept only the JWT `sub` and `iss` claims as the identity (inbound claim
   mapping is disabled; `nameid` and NameIdentifier are not a fallback). A token missing either claim, or with
   empty or whitespace values, is rejected with 401 at authentication on every endpoint, including reads.

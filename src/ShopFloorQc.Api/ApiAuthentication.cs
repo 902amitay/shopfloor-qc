@@ -237,12 +237,26 @@ public static class ApiAuthentication
     }
 
     /// <summary>
+    /// JWT registered claim names that must not be used as <see cref="RoleClaimTypeKey"/>.
+    /// Compared after trimming, case-insensitively.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ReservedRoleClaimTypes = ["sub", "iss", "aud", "exp", "nbf", "iat", "jti"];
+
+    /// <summary>
     /// A simple claim name: a letter, then up to 63 letters, digits, underscores or hyphens (not a URI).
     /// </summary>
     public static bool IsSimpleClaimName(string? value) =>
         !string.IsNullOrEmpty(value) && System.Text.RegularExpressions.Regex.IsMatch(value, @"^[A-Za-z][A-Za-z0-9_-]{0,63}\z");
 
-    /// <summary>Refuse to start when <see cref="RoleClaimTypeKey"/> is set to an empty or non-simple value.</summary>
+    /// <summary>Whether <paramref name="value"/> is a reserved JWT registered claim name (case-insensitive).</summary>
+    public static bool IsReservedRoleClaimType(string? value) =>
+        !string.IsNullOrEmpty(value) && ReservedRoleClaimTypes.Contains(value, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Refuse to start when <see cref="RoleClaimTypeKey"/> is empty, not a simple claim name, or a reserved JWT
+    /// registered claim name (<c>sub</c>, <c>iss</c>, <c>aud</c>, <c>exp</c>, <c>nbf</c>, <c>iat</c>, <c>jti</c>).
+    /// The configured value is trimmed before it is used and before it is validated.
+    /// </summary>
     public static void EnsureRoleClaimType(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -259,6 +273,13 @@ public static class ApiAuthentication
         {
             throw new InvalidOperationException(
                 $"Refusing to start: {RoleClaimTypeKey} must be a non-empty simple claim name, not '{value}'.");
+        }
+
+        if (IsReservedRoleClaimType(value))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to start: {RoleClaimTypeKey} must not be a reserved JWT registered claim name " +
+                "(sub, iss, aud, exp, nbf, iat or jti), not '" + (raw ?? value) + "'.");
         }
     }
 

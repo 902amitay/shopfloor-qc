@@ -279,7 +279,7 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | `Api:RequestTimeoutSeconds` | `10` | Per-request deadline for `/api/v1`; cancels the database query and returns 504 |
 | `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences` and optional `ValidAlgorithms` (default HS256 with keys, RS256 with an authority); environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
 | `Authentication:Session:*` | login off; 15-minute session lifetime; Secure cookies outside Development; `SameSite=Strict` | Dashboard same-origin session: token-exchange login (`AllowSessionLogin`), `LifetimeMinutes` (1–15), cookie Secure flag (`CookieSecure=false` only in Development or the compose `Demo` environment with `AllowInsecureCookies`). See [docs/API.md](docs/API.md) |
-| `Authentication:RoleClaimType` | `role` | Single JWT claim type used for roles on Bearer, cookie and login. Set `roles` for Entra ID. Must be a simple claim name (not a URI). See [docs/API.md](docs/API.md) |
+| `Authentication:RoleClaimType` | `role` | Single JWT claim type used for roles on Bearer, cookie and login. Set `roles` for Entra ID. The value is trimmed, then must be a simple claim name (not a URI) and must not be a reserved JWT registered claim (`sub`, `iss`, `aud`, `exp`, `nbf`, `iat`, `jti`; compared case-insensitively). See [docs/API.md](docs/API.md) |
 
 **Docker Compose** (`.env`, from `.env.example`): `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (required),
 `API_JWT_ISSUER`, `API_JWT_AUDIENCE`, `API_JWT_SIGNING_KEY` (required), `API_PORT` (default `5080`),
@@ -318,7 +318,7 @@ Full reference with parameters and error responses: [docs/API.md](docs/API.md).
   they stay valid until expiry. Token-exchange login is off unless explicitly configured, and cookie authentication is off with it (a leftover session cookie does not authenticate). Non-Secure session
   cookies are allowed only in Development or the local compose `Demo` stack (`AllowInsecureCookies`); Production
   and Staging refuse to start with `CookieSecure=false`. OIDC is still open in #20; token revocation is [#64](https://github.com/902amitay/shopfloor-qc/issues/64).
-- **Role claim type.** `Authentication:RoleClaimType` (env `Authentication__RoleClaimType`) selects the single JWT claim that carries `Viewer` / `QualityEngineer` / `Admin`. The default is `role`. Set `roles` for Entra ID access tokens. The same type is used for Bearer, the session cookie and login. A URI claim name is rejected at start-up.
+- **Role claim type.** `Authentication:RoleClaimType` (env `Authentication__RoleClaimType`) selects the single JWT claim that carries `Viewer` / `QualityEngineer` / `Admin`. The default is `role`. Set `roles` for Entra ID access tokens. The same type is used for Bearer, the session cookie and login. The configured value is trimmed before it is used and validated. A URI or other non-simple name, or a reserved JWT registered claim name (`sub`, `iss`, `aud`, `exp`, `nbf`, `iat`, `jti`, compared case-insensitively), is rejected at start-up.
 - **Rate limiting and timeouts.** Per-client sliding-window limits (429 with `Retry-After`) and per-request timeouts
   that cancel the database query (504); health endpoints are exempt.
 - **Loopback by default.** The API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if
