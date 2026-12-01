@@ -80,7 +80,7 @@ public class SimulatorScenarioTests
         using var reader = TestReaders.WithoutWallClockTimeout(device);
         var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
         var monitor = new SpcMonitorService(channel, Options.Create(new GatewayOptions { SpcBaselineSize = baseline }), NullLogger<SpcMonitorService>.Instance);
-        using var cts = new CancellationTokenSource(HangGuard.Timeout);
+        using var cts = HangGuard.CreateTokenSource();
         var violations = new List<RuleViolation>();
         for (var i = 0; i < samples; i++)
         {
