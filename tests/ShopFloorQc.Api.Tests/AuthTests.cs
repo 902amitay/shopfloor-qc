@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.Tokens;
 using ShopFloorQc.Storage;
 using static ShopFloorQc.Api.ApiAuthentication;
 
@@ -58,6 +59,9 @@ public class AuthTests
         { "wrong audience", () => TestJwt.Create([Roles.Viewer], audience: "other-api") },
         { "bad signature", () => TestJwt.Create([Roles.Viewer], key: TestJwt.OtherKey()) },
         { "unsigned (alg none)", () => TestJwt.Create([Roles.Viewer], sign: false) },
+        { "no exp claim", () => TestJwt.Create([Roles.Viewer], withExpiry: false) },
+        { "right key, other algorithm (HS384)", () => TestJwt.Create([Roles.Viewer], algorithm: SecurityAlgorithms.HmacSha384) },
+        { "right key, other algorithm (HS512)", () => TestJwt.Create([Roles.Viewer], algorithm: SecurityAlgorithms.HmacSha512) },
         { "not a JWT", () => "not-a-token" },
     };
 
@@ -169,6 +173,8 @@ public class AuthTests
         { "short key", With(TestJwt.Settings, "SigningKeys:0:Value", Convert.ToBase64String(new byte[16])) },
         { "key not base64", With(TestJwt.Settings, "SigningKeys:0:Value", "%%%") },
         { "http authority", With(Without(TestJwt.Settings, "SigningKeys:0:Value"), "Authority", "http://idp.example") },
+        { "algorithm none", With(TestJwt.Settings, "ValidAlgorithms:0", "none") },
+        { "unknown algorithm", With(TestJwt.Settings, "ValidAlgorithms:0", "HS1") },
     };
 
     private static Dictionary<string, string> Without(IReadOnlyDictionary<string, string> s, string suffix) =>
@@ -209,6 +215,26 @@ public class AuthTests
     {
         Assert.Empty(FindProblems(Section(TestJwt.Settings)));
         Assert.Empty(FindProblems(Section(With(Without(TestJwt.Settings, "SigningKeys:0:Value"), "Authority", "https://idp.example/realms/plant"))));
+    }
+
+    [Fact]
+    public void SigningAlgorithms_ArePinned_ToHs256WithKeys_Rs256WithAuthority_OrTheConfiguredList()
+    {
+        Assert.Equal(["HS256"], SigningAlgorithms(Section(TestJwt.Settings)));
+        Assert.Equal(["RS256"], SigningAlgorithms(Section(With(Without(TestJwt.Settings, "SigningKeys:0:Value"), "Authority", "https://idp.example/realms/plant"))));
+        Assert.Equal(["HS512"], SigningAlgorithms(Section(With(TestJwt.Settings, "ValidAlgorithms:0", "HS512"))));
+    }
+
+    [Fact]
+    public async Task ConfiguredValidAlgorithms_AreTheOnlyOnesAccepted()
+    {
+        await using var factory = Anonymous(settings: new Dictionary<string, string> { [$"{BearerSection}:ValidAlgorithms:0"] = SecurityAlgorithms.HmacSha512 });
+
+        using var hs512 = await GetWithToken(factory, DevicesUrl, TestJwt.Create([Roles.Viewer], algorithm: SecurityAlgorithms.HmacSha512));
+        using var hs256 = await GetWithToken(factory, DevicesUrl, TestJwt.Create([Roles.Viewer]));
+
+        Assert.Equal(HttpStatusCode.OK, hs512.StatusCode);
+        await AssertProblem(hs256, HttpStatusCode.Unauthorized);
     }
 
     [Fact]

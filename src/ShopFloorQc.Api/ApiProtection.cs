@@ -3,13 +3,15 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ShopFloorQc.Api;
 
 /// <summary>
 /// Rate limiting and request timeouts (#41), both from the ASP.NET Core shared framework (no extra packages).
 /// <list type="bullet">
-/// <item>Rate limit: a sliding window per client. Authenticated requests are partitioned by token issuer + subject, so
+/// <item>Rate limit: a sliding window per client (<see cref="ClientSlidingWindowLimiter"/>, on the keyed
+/// <see cref="TimeProvider"/> <see cref="RateLimitPolicy"/>). Authenticated requests are partitioned by token issuer + subject, so
 /// one user cannot exhaust another user's budget; anything else (no or invalid token) by remote IP address. Rejections
 /// are 429 problem details with <c>Retry-After</c>.</item>
 /// <item>Request timeout: every <c>/api/v1</c> request gets a deadline. On expiry the request's cancellation token
@@ -34,22 +36,19 @@ public static partial class ApiProtection
         ArgumentNullException.ThrowIfNull(configuration);
         var options = configuration.GetSection(ApiOptions.SectionName).Get<ApiOptions>() ?? new ApiOptions();
 
+        var window = TimeSpan.FromSeconds(options.RateLimitWindowSeconds);
+        services.TryAddKeyedSingleton(RateLimitPolicy, TimeProvider.System);
         services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            o.AddPolicy(RateLimitPolicy, context => RateLimitPartition.GetSlidingWindowLimiter(
-                PartitionKey(context),
-                _ => new SlidingWindowRateLimiterOptions
-                {
-                    PermitLimit = options.RateLimitPermits,
-                    Window = TimeSpan.FromSeconds(options.RateLimitWindowSeconds),
-                    SegmentsPerWindow = SegmentsPerWindow,
-                    QueueLimit = 0, // reject at once instead of holding connections open
-                    AutoReplenishment = true,
-                }));
-            // The sliding window limiter reports no RetryAfter; a permit comes back at the latest after one segment.
-            var segment = TimeSpan.FromSeconds(options.RateLimitWindowSeconds / (double)SegmentsPerWindow);
-            o.OnRejected = (context, cancellationToken) => WriteRejectionAsync(context, segment);
+            o.AddPolicy(RateLimitPolicy, context =>
+            {
+                var clock = context.RequestServices.GetRequiredKeyedService<TimeProvider>(RateLimitPolicy);
+                return RateLimitPartition.Get(
+                    PartitionKey(context),
+                    _ => new ClientSlidingWindowLimiter(options.RateLimitPermits, window, SegmentsPerWindow, clock));
+            });
+            o.OnRejected = (context, cancellationToken) => WriteRejectionAsync(context, window);
         });
 
         services.AddRequestTimeouts(o => o.AddPolicy(TimeoutPolicy, new RequestTimeoutPolicy
@@ -63,7 +62,9 @@ public static partial class ApiProtection
 
     /// <summary>
     /// Partition key: <c>user:{issuer}|{sub}</c> for an authenticated request, else <c>ip:{remote address}</c>.
-    /// Behind a reverse proxy the remote address is the proxy's unless forwarded headers are configured (not done here).
+    /// Forwarded headers (<c>X-Forwarded-For</c>, <c>X-Real-IP</c>, <c>Forwarded</c>) are deliberately ignored: they are
+    /// client-controlled, so a client could rotate them to escape the limit. Behind a reverse proxy the remote address
+    /// is the proxy's (no trusted-proxy configuration yet).
     /// </summary>
     public static string PartitionKey(HttpContext context)
     {
@@ -81,11 +82,21 @@ public static partial class ApiProtection
         return $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
     }
 
-    private static async ValueTask WriteRejectionAsync(OnRejectedContext context, TimeSpan fallbackRetryAfter)
+    /// <summary>
+    /// <c>Retry-After</c> in whole seconds: the lease's <see cref="MetadataName.RetryAfter"/> when the limiter reports one,
+    /// otherwise the full window (the longest a sliding-window permit can stay in use). Rounded up, at least 1.
+    /// </summary>
+    public static int RetryAfterSeconds(RateLimitLease lease, TimeSpan window)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        var after = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : window;
+        return (int)Math.Max(1, Math.Ceiling(after.TotalSeconds));
+    }
+
+    private static async ValueTask WriteRejectionAsync(OnRejectedContext context, TimeSpan window)
     {
         var http = context.HttpContext;
-        var after = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : fallbackRetryAfter;
-        http.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(after.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        http.Response.Headers.RetryAfter = RetryAfterSeconds(context.Lease, window).ToString(CultureInfo.InvariantCulture);
 
         LogRejected(http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ApiProtection)), PartitionKind(http), http.Request.Path);
         await WriteProblemAsync(http, StatusCodes.Status429TooManyRequests, "Too many requests. Retry after the time in the Retry-After header.", "https://www.rfc-editor.org/rfc/rfc6585#section-4").ConfigureAwait(false);
