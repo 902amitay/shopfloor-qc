@@ -215,14 +215,22 @@ jobs:
           exec 3<>/dev/tcp/127.0.0.1/5080
           sleep 1
           gateway="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' shopfloor-qc_frontend)"
-          table="$(docker compose exec -T api cat /proc/net/tcp)"
+          # Kestrel listens dual-stack (http://+:8080), so IPv4 clients appear as IPv4-mapped entries in /proc/net/tcp6.
+          table="$(docker compose exec -T api cat /proc/net/tcp /proc/net/tcp6)"
           exec 3>&-
-          # /proc/net/tcp: little-endian hex IPv4:port; state 01 = established; 1F90 = 8080; 0100007F = the health check.
-          seen="$(awk '$2 ~ /:1F90$/ && $4 == "01" && $3 !~ /^0100007F:/ {print $3}' <<< "$table" | while IFS=: read -r ip _; do
-            printf '%d.%d.%d.%d\n' "0x${ip:6:2}" "0x${ip:4:2}" "0x${ip:2:2}" "0x${ip:0:2}"; done | sort -u)"
+          # Columns: local and remote address as little-endian hex (IPv4, or IPv6 in 32-bit words) and port; state 01 =
+          # established; 1F90 = 8080. The last 8 hex digits of an IPv4-mapped IPv6 address are the IPv4 address.
+          seen="$(awk '$2 ~ /:1F90$/ && $4 == "01" {split($3, a, ":"); print a[1]}' <<< "$table" | while read -r ip; do
+            case "${#ip}:${ip:0:24}" in
+              8:*) v4="$ip";;
+              32:0000000000000000FFFF0000) v4="${ip:24:8}";;
+              *) echo "ipv6:$ip"; continue;;
+            esac
+            printf '%d.%d.%d.%d\n' "0x${v4:6:2}" "0x${v4:4:2}" "0x${v4:2:2}" "0x${v4:0:2}"
+          done | grep -v '^127\.' | sort -u || true)"
           echo "frontend network gateway: $gateway"
           echo "remote address(es) of established connections to the API: ${seen:-none}"
-          test -n "$seen"
+          if [ -z "$seen" ]; then grep -i ":1F90" <<< "$table" || true; echo "::error::no established client connection found"; exit 1; fi
           for ip in $seen; do
             case " $gateway " in
               *" $ip "*) echo "host request arrives from the frontend gateway $ip: anonymous host clients share one partition (ip:$ip)";;
