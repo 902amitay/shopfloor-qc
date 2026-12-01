@@ -119,4 +119,4 @@ Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Ref
 Host header outside `AllowedHosts` gets 400 problem details.
 
 Not yet included: SignalR live stream (rest of #12), OIDC sign-in and dashboard login (#20 follow-ups), CORS allow-list, CSP/HSTS (#21),
-rate limiting (follow-up, not tracked in an issue yet).
+forwarded-header handling for a trusted reverse proxy.
