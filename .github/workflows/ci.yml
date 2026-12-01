@@ -5,6 +5,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Which jobs to run (simulator-stress is temporary, used only on this branch)
+        type: choice
+        default: default
+        options:
+          - default
+          - simulator-stress
 
 # Least privilege: jobs only read the repository unless a job widens it explicitly.
 permissions:
@@ -262,3 +270,66 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: "false"
+
+  # Temporary: Windows stress of the two flaky simulator test classes (issue #44).
+  # Runs only on workflow_dispatch with suite=simulator-stress; not part of pull_request CI.
+  # Compare main (pre-fix) with this branch; each job loops the two test classes 50 times.
+  simulator-stress:
+    name: Simulator stress (${{ matrix.label }})
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'simulator-stress'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: main-121776e
+            ref: 121776efeb9da8b0592f6b2e343fa147c7ec8a86
+            expect_pass: "0"
+          - label: fix-6909b27
+            ref: 6909b27b9f6f91f0d6989a8afad35c34bc38e2b5
+            expect_pass: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore and build
+        run: |
+          dotnet restore ShopFloorQc.sln
+          dotnet build tests/ShopFloorQc.Gateway.IntegrationTests -c Release --no-restore
+      - name: Loop StaleReadingSimulatorTests and ReconnectSimulatorTests 50 times
+        env:
+          EXPECT_PASS: ${{ matrix.expect_pass }}
+        run: |
+          set +e
+          pass=0
+          fail=0
+          filter='FullyQualifiedName~StaleReadingSimulatorTests|FullyQualifiedName~ReconnectSimulatorTests'
+          for i in $(seq 1 50); do
+            echo "===== ITER $i / 50  ref=${{ matrix.ref }} ====="
+            dotnet test tests/ShopFloorQc.Gateway.IntegrationTests -c Release --no-build \
+              --filter "$filter" \
+              --blame-hang-timeout 00:00:45 \
+              --logger "console;verbosity=normal"
+            rc=$?
+            if [ $rc -eq 0 ]; then
+              pass=$((pass+1))
+              echo "ITER $i PASS"
+            else
+              fail=$((fail+1))
+              echo "ITER $i FAIL rc=$rc"
+            fi
+          done
+          echo "STRESS_SUMMARY label=${{ matrix.label }} ref=${{ matrix.ref }} loops=50 pass=$pass fail=$fail"
+          if [ "$EXPECT_PASS" = "1" ] && [ "$fail" -ne 0 ]; then
+            echo "Fix head was expected to pass every iteration" >&2
+            exit 1
+          fi
+          exit 0
