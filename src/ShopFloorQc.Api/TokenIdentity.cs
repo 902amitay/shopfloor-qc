@@ -16,7 +16,7 @@ public static class TokenIdentity
     /// <summary>The only accepted issuer claim type (JWT <c>iss</c>).</summary>
     public const string IssuerClaim = "iss";
 
-    /// <summary>The role claim type used for RBAC after inbound claim mapping is disabled.</summary>
+    /// <summary>Default role claim type (<c>Authentication:RoleClaimType</c>) after inbound claim mapping is disabled.</summary>
     public const string RoleClaim = "role";
 
     /// <summary>

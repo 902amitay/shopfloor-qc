@@ -25,6 +25,14 @@ All notable changes to this project are documented here. The format follows [Kee
   combination is used in Production or Staging. The dashboard CSP is unchanged; the auth client never stores
   tokens in web storage. OIDC sign-in remains a follow-up.
 
+### Changed (breaking)
+- Role claims are read from exactly one configured type (`Authentication:RoleClaimType`, default `role`). Bearer,
+  cookie authentication and session login all honor that single type; login copies roles only from it into the
+  session JWT under the same type. Entra ID / Azure AD users should set the value to `roles`. Tokens that carry a
+  role only in `roles` (under the default) or only in the URI claim type
+  (`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`) now get 403. Mapped `nameid` is no longer
+  accepted as the subject (only JWT `sub`, with `iss`).
+
 ### Changed
 - Session and Bearer authentication accept only the JWT `sub` and `iss` claims as the identity (inbound claim
   mapping is disabled; `nameid` and NameIdentifier are not a fallback). A token missing either claim, or with

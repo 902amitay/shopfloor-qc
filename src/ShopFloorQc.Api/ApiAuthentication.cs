@@ -14,6 +14,9 @@ public static class ApiAuthentication
     /// <summary>Configuration section read by the JwtBearer handler.</summary>
     public const string BearerSection = "Authentication:Schemes:Bearer";
 
+    /// <summary>Configuration key for the single JWT claim type that carries roles (default <c>role</c>).</summary>
+    public const string RoleClaimTypeKey = "Authentication:RoleClaimType";
+
     /// <summary>Clock skew applied to JWT lifetime validation, and to the session-cookie expiry cap.</summary>
     public static readonly TimeSpan TokenClockSkew = TimeSpan.FromSeconds(30);
 
@@ -96,7 +99,7 @@ public static class ApiAuthentication
             // Identity is the JWT sub and iss claims only; do not map them to long SOAP names.
             o.MapInboundClaims = false;
             o.TokenValidationParameters.NameClaimType = TokenIdentity.SubjectClaim;
-            o.TokenValidationParameters.RoleClaimType = TokenIdentity.RoleClaim;
+            o.TokenValidationParameters.RoleClaimType = RoleClaimType(configuration);
             foreach (var handler in o.TokenHandlers)
             {
                 if (handler is JsonWebTokenHandler jwtHandler)
@@ -201,6 +204,7 @@ public static class ApiAuthentication
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(environment);
+        EnsureRoleClaimType(configuration);
         if (environment.IsDevelopment())
         {
             return;
@@ -212,6 +216,49 @@ public static class ApiAuthentication
             throw new InvalidOperationException(
                 $"Refusing to start: authentication is not configured ({string.Join("; ", problems)}). Set {BearerSection} " +
                 "(ValidIssuer, ValidAudiences, SigningKeys or Authority) from environment variables or user-secrets.");
+        }
+    }
+
+
+    /// <summary>
+    /// The single JWT claim type used for RBAC on Bearer, cookie and session login.
+    /// Unset or omitted, this is <see cref="TokenIdentity.RoleClaim"/> (<c>role</c>).
+    /// </summary>
+    public static string RoleClaimType(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var raw = configuration[RoleClaimTypeKey];
+        if (raw is null)
+        {
+            return TokenIdentity.RoleClaim;
+        }
+
+        return raw.Trim();
+    }
+
+    /// <summary>
+    /// A simple claim name: a letter, then up to 63 letters, digits, underscores or hyphens (not a URI).
+    /// </summary>
+    public static bool IsSimpleClaimName(string? value) =>
+        !string.IsNullOrEmpty(value) && System.Text.RegularExpressions.Regex.IsMatch(value, @"^[A-Za-z][A-Za-z0-9_-]{0,63}\z");
+
+    /// <summary>Refuse to start when <see cref="RoleClaimTypeKey"/> is set to an empty or non-simple value.</summary>
+    public static void EnsureRoleClaimType(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var raw = configuration[RoleClaimTypeKey];
+        var value = RoleClaimType(configuration);
+        if (raw is not null && !IsSimpleClaimName(value))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to start: {RoleClaimTypeKey} must be a non-empty simple claim name " +
+                "(a letter, then letters, digits, '_' or '-', not a URI), not '" + raw + "'.");
+        }
+
+        if (!IsSimpleClaimName(value))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to start: {RoleClaimTypeKey} must be a non-empty simple claim name, not '{value}'.");
         }
     }
 

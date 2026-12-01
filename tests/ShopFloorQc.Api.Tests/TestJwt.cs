@@ -47,7 +47,8 @@ public static class TestJwt
         bool withIssuedAt = true,
         DateTime? issuedAt = null,
         IEnumerable<string>? audiences = null,
-        IReadOnlyDictionary<string, object>? extraClaims = null)
+        IReadOnlyDictionary<string, object>? extraClaims = null,
+        string roleClaimType = "role")
     {
         var now = DateTime.UtcNow;
         var claims = new Dictionary<string, object>();
@@ -59,7 +60,7 @@ public static class TestJwt
         var roleList = roles?.ToArray() ?? [];
         if (roleList.Length > 0)
         {
-            claims["role"] = roleList;
+            claims[roleClaimType] = roleList.Length == 1 ? roleList[0] : roleList;
         }
 
         if (extraClaims is not null)

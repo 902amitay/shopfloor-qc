@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
@@ -604,6 +605,154 @@ public class SessionTests
     }
 
     [Fact]
+    public void Host_InvalidRoleClaimType_RefusesToStart()
+    {
+        foreach (var value in new[] { "", "  ", "http://schemas.microsoft.com/ws/2008/06/identity/claims/role", "role claim", "r/ole" })
+        {
+            using var factory = LoginFactory(extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = value });
+            var ex = Record.Exception(() =>
+            {
+                using var client = Client(factory);
+            });
+            Assert.NotNull(ex);
+            Assert.Contains("RoleClaimType", ex.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task UriRoleOnlyToken_Gets403_OnBearerAndOnSession()
+    {
+        var store = await StoreWithAlert();
+        await using var factory = LoginFactory(store);
+        var token = TestJwt.Create([Roles.QualityEngineer], roleClaimType: ClaimTypes.Role);
+        await AssertProblem(await BearerGet(factory, token), HttpStatusCode.Forbidden);
+        using var ackBearer = await BearerAck(factory, store, token);
+        await AssertProblem(ackBearer, HttpStatusCode.Forbidden);
+
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(token));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        using var loginBody = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
+        Assert.True(loginBody.RootElement.GetProperty("role").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            || string.IsNullOrEmpty(loginBody.RootElement.GetProperty("role").GetString()));
+        var sessionJwt = SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName));
+        var issued = new JsonWebToken(sessionJwt);
+        Assert.False(issued.TryGetClaim("role", out var roleClaim) && !string.IsNullOrEmpty(roleClaim.Value));
+        Assert.False(issued.TryGetClaim(ClaimTypes.Role, out var uriClaim) && !string.IsNullOrEmpty(uriClaim.Value));
+        await AssertProblem(await CookieGet(factory, sessionJwt), HttpStatusCode.Forbidden);
+        using var session = await CookieGet(factory, sessionJwt, "/api/v1/session");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        using var doc = JsonDocument.Parse(await session.Content.ReadAsStringAsync());
+        Assert.True(doc.RootElement.GetProperty("authenticated").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("role").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            || string.IsNullOrEmpty(doc.RootElement.GetProperty("role").GetString()));
+        using var ackSession = await CookieAck(factory, store, sessionJwt, await CsrfFromBody(login));
+        await AssertProblem(ackSession, HttpStatusCode.Forbidden);
+        Assert.Equal(AlertStates.Open, Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).State);
+    }
+
+    [Fact]
+    public async Task RolesOnlyToken_Gets403_WithDefaultRoleClaimType()
+    {
+        await using var factory = LoginFactory();
+        var token = TestJwt.Create([Roles.Viewer], roleClaimType: "roles");
+        await AssertProblem(await BearerGet(factory, token), HttpStatusCode.Forbidden);
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(token));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var sessionJwt = SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName));
+        await AssertProblem(await CookieGet(factory, sessionJwt), HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task RolesToken_WorksOnBearerAndSession_WhenRoleClaimTypeIsRoles()
+    {
+        await using var factory = LoginFactory(extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = "roles" });
+        var token = TestJwt.Create([Roles.Viewer], roleClaimType: "roles");
+        using var bearer = await BearerGet(factory, token);
+        Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(token));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        using var loginBody = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
+        Assert.Equal(Roles.Viewer, loginBody.RootElement.GetProperty("role").GetString());
+        var sessionJwt = SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName));
+        var issued = new JsonWebToken(sessionJwt);
+        Assert.True(issued.TryGetClaim("roles", out var rolesClaim));
+        Assert.Equal(Roles.Viewer, rolesClaim.Value);
+        Assert.False(issued.TryGetClaim("role", out _));
+        using var cookie = await CookieGet(factory, sessionJwt);
+        Assert.Equal(HttpStatusCode.OK, cookie.StatusCode);
+        using var session = await CookieGet(factory, sessionJwt, "/api/v1/session");
+        using var doc = JsonDocument.Parse(await session.Content.ReadAsStringAsync());
+        Assert.Equal(Roles.Viewer, doc.RootElement.GetProperty("role").GetString());
+    }
+
+    [Fact]
+    public async Task GetSession_ReportsRoleFromConfiguredClaimType_NotUriClaim()
+    {
+        await using var factory = LoginFactory();
+        var token = TestJwt.Create([Roles.Viewer], roleClaimType: ClaimTypes.Role);
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/session");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var session = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        using var doc = JsonDocument.Parse(await session.Content.ReadAsStringAsync());
+        Assert.True(doc.RootElement.GetProperty("authenticated").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("role").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            || string.IsNullOrEmpty(doc.RootElement.GetProperty("role").GetString()));
+    }
+
+    public static TheoryData<string, string, string> RoleClaimAgreementCases => new()
+    {
+        { "role", "role", Roles.Viewer },
+        { "role", "roles", Roles.Viewer },
+        { "role", ClaimTypes.Role, Roles.Viewer },
+        { "role", "role", Roles.QualityEngineer },
+        { "role", "roles", Roles.QualityEngineer },
+        { "role", ClaimTypes.Role, Roles.QualityEngineer },
+        { "roles", "roles", Roles.Viewer },
+        { "roles", "role", Roles.Viewer },
+        { "roles", ClaimTypes.Role, Roles.Viewer },
+        { "roles", "roles", Roles.QualityEngineer },
+        { "roles", "role", Roles.QualityEngineer },
+        { "roles", ClaimTypes.Role, Roles.QualityEngineer },
+    };
+
+    [Theory]
+    [MemberData(nameof(RoleClaimAgreementCases))]
+    public async Task SessionDoesNotGainARoleBearerLacks(string configuredType, string tokenClaimType, string role)
+    {
+        var store = await StoreWithAlert();
+        await using var factory = LoginFactory(store, extra: new Dictionary<string, string> { [ApiAuthentication.RoleClaimTypeKey] = configuredType });
+        var token = TestJwt.Create([role], roleClaimType: tokenClaimType);
+        using var bearer = await BearerGet(factory, token);
+        using var client = Client(factory);
+        using var login = await client.SendAsync(LoginMessage(token));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var sessionJwt = SessionCookieValue(CookieLine(login, SessionOptions.SessionCookieName));
+        using var cookie = await CookieGet(factory, sessionJwt);
+        Assert.Equal(bearer.StatusCode, cookie.StatusCode);
+        if (bearer.StatusCode == HttpStatusCode.Forbidden)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, cookie.StatusCode);
+        }
+
+        if (role == Roles.QualityEngineer)
+        {
+            using var bearerAck = await BearerAck(factory, store, token);
+            using var sessionAck = await CookieAck(factory, store, sessionJwt, await CsrfFromBody(login));
+            Assert.Equal(bearerAck.StatusCode, sessionAck.StatusCode);
+            if (bearerAck.StatusCode == HttpStatusCode.Forbidden)
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, sessionAck.StatusCode);
+            }
+        }
+    }
+
+
+    [Fact]
     public async Task Cookie_TokenWithoutExp_IsRejected()
     {
         await using var factory = LoginFactory();
@@ -742,21 +891,21 @@ public class SessionTests
     }
 
     [Fact]
-    public void CsrfHmac_UsesDerivedKeyAndDomainSeparationPrefix()
+    public void CsrfHmac_MatchesRfc5869Vector_AndUsesDomainSeparationPrefix()
     {
-        var security = SessionSecurity.FromConfiguration(new ConfigurationBuilder().AddInMemoryCollection(TestJwt.Settings!).Build());
-        var jwt = "eyJhbGciOiJIUzI1NiJ9.e30.signature";
-        var actual = security.TokenFor(jwt);
-        Assert.False(string.IsNullOrEmpty(actual));
-
+        // Fixed IKM = bytes 0x00..0x1f; vector computed independently (RFC 5869 HKDF-SHA256, salt none, info SFQC-CSRF-v1, L=32).
+        var ikm = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
+        var security = new SessionSecurity(ikm, credentials: null);
+        const string jwt = "eyJhbGciOiJIUzI1NiJ9.e30.signature";
         Assert.Equal("SFQC-CSRF-v1", SessionSecurity.CsrfHkdfInfo);
         Assert.Equal("SFQC-CSRF-v1|", SessionSecurity.CsrfMessagePrefix);
-        var derived = HKDF.DeriveKey(HashAlgorithmName.SHA256, TestJwt.SigningKey, outputLength: 32, salt: null, info: Encoding.UTF8.GetBytes("SFQC-CSRF-v1"));
-        var expected = Base64Url(HMACSHA256.HashData(derived, Encoding.UTF8.GetBytes("SFQC-CSRF-v1|" + jwt)));
-        Assert.Equal(expected, actual);
-        Assert.NotEqual(Base64Url(HMACSHA256.HashData(derived, Encoding.UTF8.GetBytes(jwt))), actual);
-        Assert.NotEqual(Base64Url(HMACSHA256.HashData(new byte[32], Encoding.UTF8.GetBytes(SessionSecurity.CsrfMessagePrefix + jwt))), actual);
-        Assert.NotEqual(Base64Url(HMACSHA256.HashData(TestJwt.SigningKey, Encoding.UTF8.GetBytes(SessionSecurity.CsrfMessagePrefix + jwt))), actual);
+        Assert.Equal("rlxae5ijVoplKcZjOrMnAD-szRPWpKyIP66ylpikO1Q", security.TokenFor(jwt));
+
+        var derived = HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, outputLength: 32, salt: null, info: Encoding.UTF8.GetBytes("SFQC-CSRF-v1"));
+        Assert.Equal("02fb5d24b0ba234033fec283eb47a6213e381d209a33cdaeea26d6ae860a925c", Convert.ToHexString(derived).ToLowerInvariant());
+        Assert.NotEqual(Base64Url(HMACSHA256.HashData(derived, Encoding.UTF8.GetBytes(jwt))), security.TokenFor(jwt));
+        Assert.NotEqual(Base64Url(HMACSHA256.HashData(new byte[32], Encoding.UTF8.GetBytes("SFQC-CSRF-v1|" + jwt))), security.TokenFor(jwt));
+        Assert.NotEqual(Base64Url(HMACSHA256.HashData(ikm, Encoding.UTF8.GetBytes("SFQC-CSRF-v1|" + jwt))), security.TokenFor(jwt));
     }
 
     [Fact]
@@ -785,7 +934,27 @@ public class SessionTests
         Assert.Contains("proxyReq.removeHeader('forwarded')", text, StringComparison.Ordinal);
     }
 
-    private static async Task<HttpResponseMessage> CookieGet(ApiFactory factory, string token, string path = "/api/v1/devices")
+
+    private static async Task<HttpResponseMessage> BearerAck(ApiFactory factory, InMemoryQcStore store, string token)
+    {
+        var id = Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Id;
+        var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
+        var request = AckMessage(id, csrf: null);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await client.SendAsync(request);
+    }
+
+    private static async Task<HttpResponseMessage> CookieAck(ApiFactory factory, InMemoryQcStore store, string sessionJwt, string csrf)
+    {
+        var id = Assert.Single(await store.ListAlertsAsync(null, null, new QueryWindow(null, null, 10), default)).Id;
+        var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
+        var request = AckMessage(id, csrf);
+        request.Headers.TryAddWithoutValidation("Cookie", $"{SessionOptions.SessionCookieName}={sessionJwt}; {SessionOptions.CsrfCookieName}={csrf}");
+        return await client.SendAsync(request);
+    }
+
+    private static async Task<HttpResponseMessage> CookieGet(
+ApiFactory factory, string token, string path = "/api/v1/devices")
     {
         var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false, AllowAutoRedirect = false });
         var request = new HttpRequestMessage(HttpMethod.Get, path);

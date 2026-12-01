@@ -22,9 +22,10 @@ public sealed class SessionSecurity
     private readonly byte[]? _csrfKey;
     private readonly SigningCredentials? _credentials;
     private readonly string? _audience;
+    private readonly string _roleClaimType;
 
     /// <summary>Build from the configured bearer signing key (the first symmetric key of at least 32 bytes).</summary>
-    public SessionSecurity(byte[]? hmacKey, SigningCredentials? credentials, string? audience = null)
+    public SessionSecurity(byte[]? hmacKey, SigningCredentials? credentials, string? audience = null, string? roleClaimType = null)
     {
         if (hmacKey is { Length: >= ApiAuthentication.MinSymmetricKeyBytes })
         {
@@ -33,7 +34,11 @@ public sealed class SessionSecurity
 
         _credentials = credentials;
         _audience = string.IsNullOrWhiteSpace(audience) ? null : audience;
+        _roleClaimType = string.IsNullOrWhiteSpace(roleClaimType) ? TokenIdentity.RoleClaim : roleClaimType;
     }
+
+    /// <summary>The single configured role claim type (default <c>role</c>).</summary>
+    public string RoleClaimType => _roleClaimType;
 
     /// <summary>Whether a local symmetric key is available to issue session tokens and bind CSRF.</summary>
     public bool CanIssue => _credentials is not null && _csrfKey is not null;
@@ -64,10 +69,10 @@ public sealed class SessionSecurity
                 .FirstOrDefault(a => a.StartsWith("HS", StringComparison.Ordinal)) ?? ApiAuthentication.DefaultSymmetricAlgorithm;
             var credentials = new SigningCredentials(new SymmetricSecurityKey(bytes), AlgorithmToJws(algorithm));
             var audience = ApiAuthentication.Values(bearer, "ValidAudience", "ValidAudiences").FirstOrDefault();
-            return new SessionSecurity(bytes, credentials, audience);
+            return new SessionSecurity(bytes, credentials, audience, ApiAuthentication.RoleClaimType(configuration));
         }
 
-        return new SessionSecurity(null, null);
+        return new SessionSecurity(null, null, roleClaimType: ApiAuthentication.RoleClaimType(configuration));
     }
 
     /// <summary>HMAC-based CSRF token bound to this session JWT. Returns empty when no key is configured.</summary>
@@ -116,22 +121,17 @@ public sealed class SessionSecurity
             throw new InvalidOperationException("A session token requires a non-empty issuer and subject.");
         }
 
-        var identity = validated.ClaimsIdentity;
-        var roles = (identity?.FindAll(ClaimTypes.Role) ?? []).Concat(identity?.FindAll("role") ?? [])
-            .Select(c => c.Value)
-            .Where(v => !string.IsNullOrEmpty(v))
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+        var roles = RolesFrom(validated.ClaimsIdentity);
         var audience = _audience ?? Audiences(validated.SecurityToken).FirstOrDefault() ?? string.Empty;
 
         var claims = new Dictionary<string, object> { ["sub"] = subject };
         if (roles.Length == 1)
         {
-            claims["role"] = roles[0];
+            claims[_roleClaimType] = roles[0];
         }
         else if (roles.Length > 1)
         {
-            claims["role"] = roles;
+            claims[_roleClaimType] = roles;
         }
 
         var descriptor = new SecurityTokenDescriptor
@@ -175,6 +175,32 @@ public sealed class SessionSecurity
         issuer = "";
         return TokenIdentity.TryGet(validated, out subject, out issuer);
     }
+
+
+    /// <summary>Roles from the configured claim type only (no URI or other fallback).</summary>
+    public string[] RolesFrom(ClaimsIdentity? identity)
+    {
+        if (identity is null)
+        {
+            return [];
+        }
+
+        return identity.FindAll(_roleClaimType)
+            .Select(c => c.Value)
+            .Where(v => !string.IsNullOrEmpty(v))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <summary>The first role from the configured claim type, or null.</summary>
+    public string? RoleFrom(ClaimsIdentity? identity)
+    {
+        var roles = RolesFrom(identity);
+        return roles.Length == 0 ? null : roles[0];
+    }
+
+    /// <inheritdoc cref="RoleFrom(ClaimsIdentity?)"/>
+    public string? RoleFrom(ClaimsPrincipal? user) => RoleFrom(user?.Identities.FirstOrDefault());
 
     /// <summary>
     /// Extra rules for a JWT presented as the session cookie (not as a Bearer header). Rejects a missing <c>exp</c>

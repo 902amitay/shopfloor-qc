@@ -103,7 +103,7 @@ public static class SessionEndpoints
             SessionOptions.CsrfCookieName,
             issued.CsrfToken,
             SessionCookies.CsrfCookie(options, environment, issued.ExpiresAt, clock));
-        return TypedResults.Ok(new SessionDto(true, Role(result.ClaimsIdentity), issued.ExpiresAt, issued.CsrfToken));
+        return TypedResults.Ok(new SessionDto(true, security.RoleFrom(result.ClaimsIdentity), issued.ExpiresAt, issued.CsrfToken));
     }
 
     internal static Ok<SessionDto> Logout(HttpContext http, IOptions<SessionOptions> sessionOptions, IHostEnvironment environment)
@@ -140,13 +140,7 @@ public static class SessionEndpoints
             csrf = string.IsNullOrEmpty(bound) ? null : bound;
         }
 
-        return new SessionDto(true, Role(user.Identities.FirstOrDefault()), exp, csrf);
-    }
-
-    private static string? Role(System.Security.Claims.ClaimsIdentity? identity)
-    {
-        var role = identity?.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? identity?.FindFirst("role")?.Value;
-        return string.IsNullOrEmpty(role) ? null : role;
+        return new SessionDto(true, security.RoleFrom(user), exp, csrf);
     }
 }
 
