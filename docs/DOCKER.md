@@ -18,6 +18,9 @@ dashboard (static, network "frontend")                    api (networks "backend
 
 Full digests are in the Dockerfiles and `compose.yaml`. Dependabot (`docker` and `docker-compose` ecosystems)
 proposes digest/patch updates; majors of .NET, PostgreSQL and Node move with a deliberate retarget.
+nginx stays on the stable (even-minor) line: mainline minors 1.31, 1.33, ... 1.39 of `nginxinc/nginx-unprivileged` are
+ignored in `.github/dependabot.yml` as `~> 1.31.0`-style ranges (Dependabot cannot express "odd minor"); extend the list
+when a new mainline minor appears.
 
 ## Quickstart
 
@@ -25,9 +28,12 @@ proposes digest/patch updates; majors of .NET, PostgreSQL and Node move with a d
 cp .env.example .env
 # POSTGRES_PASSWORD is empty in .env.example and compose refuses to start until you set it, e.g.:
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+# API_JWT_SIGNING_KEY is empty too; set it to base64 of at least 32 random bytes:
+sed -i "s|^API_JWT_SIGNING_KEY=.*|API_JWT_SIGNING_KEY=$(openssl rand -base64 32)|" .env
 docker compose up -d --build --wait
 curl http://127.0.0.1:5080/health                # Healthy
-curl http://127.0.0.1:5080/api/v1/devices        # sim-01 appears after a few seconds
+# The API needs a token (#20); tools/dev-token.sh signs one with API_JWT_SIGNING_KEY from .env:
+curl -H "Authorization: Bearer $(tools/dev-token.sh Viewer 15)" http://127.0.0.1:5080/api/v1/devices   # sim-01 appears after a few seconds
 open http://127.0.0.1:5173/                      # dashboard (still demo data; live data is M3)
 docker compose down        # keep the database volume
 docker compose down -v     # also delete the database volume
@@ -35,7 +41,16 @@ docker compose down -v     # also delete the database volume
 
 `.env` is git-ignored; `.env.example` contains placeholders only, and its `POSTGRES_PASSWORD` is empty. The password is
 read only from the environment / `.env` (`${POSTGRES_PASSWORD:?...}` everywhere in `compose.yaml`), so compose refuses to
-start when `POSTGRES_USER`, `POSTGRES_PASSWORD` or `POSTGRES_DB` is unset or empty (tested, and checked in CI). The API and
+start when `POSTGRES_USER`, `POSTGRES_PASSWORD` or `POSTGRES_DB` is unset or empty (tested, and checked in CI).
+
+The API runs as `Production` in compose, so it needs its token validation settings (#20). `compose.yaml` maps
+`API_JWT_ISSUER`, `API_JWT_AUDIENCE` and `API_JWT_SIGNING_KEY` (all required, `${VAR:?...}`) to
+`Authentication__Schemes__Bearer__*`; `.env.example` ships the issuer and audience names and an empty signing key, so
+compose refuses to start until the key is set (tested, and checked in CI), and the API itself refuses to start with
+an incomplete configuration. `tools/dev-token.sh [role] [minutes]` (default `Viewer`, 60) signs a short-lived HS256
+token with that key for local testing; it passes the key to `openssl` on its command line, so use it only on a
+single-user machine. A real deployment should use an identity provider (`Authentication__Schemes__Bearer__Authority`)
+instead of a shared key. The CI smoke test checks 401 without a token, 403 without a read role and 200 for `Viewer`. The API and
 gateway connect as the database owner in this dev stack; a least-privilege role is tracked in #43.
 
 ## Hardening
@@ -52,8 +67,8 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
 - The API's start-up guard refuses non-loopback listen URLs unless `Api:AllowRemoteAccess=true`. Only the compose
   file sets it (`Api__AllowRemoteAccess=true`), because inside a container the API has to listen on all
   interfaces (`Urls=http://+:8080`) for the published port to reach it. `AllowedHosts` stays an explicit list
-  (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The API still has no authentication (#20): do not
-  change the published address to `0.0.0.0` or put the stack on a shared network.
+  (`localhost;127.0.0.1;[::1];api`), so other Host headers get 400. The API requires bearer tokens (#20) but has no TLS
+  or rate limiting yet (#41): do not change the published address to `0.0.0.0` or put the stack on a shared network.
 - The simulator binds 127.0.0.1 by default; the compose file passes `--bind 0.0.0.0` because its container is only
   on the internal `plant` network. A non-loopback bind prints a warning.
 - `.dockerignore` keeps `.git`, `.env*`, build outputs, tests and `node_modules` out of the build context.
@@ -79,7 +94,7 @@ gateway connect as the database owner in this dev stack; a least-privilege role 
 
 ## Known limitations
 
-- The API has no authentication (#20) and no rate limiting or request timeouts (#41): keep it on 127.0.0.1.
+- The API requires bearer tokens (#20), but it has no TLS and no rate limiting or request timeouts yet (#41): keep it on 127.0.0.1.
 - The database grows without bound; retention and partitioning are #42.
 - The API and gateway connect as the database owner; a least-privilege role is #43.
 - No image vulnerability scanning or container resource limits yet.

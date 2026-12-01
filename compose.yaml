@@ -62,6 +62,11 @@ services:
       # Inside the container the API must listen on all interfaces; the host only publishes it on 127.0.0.1.
       Api__AllowRemoteAccess: "true"
       AllowedHosts: "localhost;127.0.0.1;[::1];api"
+      # JWT bearer validation (#20): Production refuses to start unless all four are set (see .env.example).
+      Authentication__Schemes__Bearer__ValidIssuer: ${API_JWT_ISSUER:?set API_JWT_ISSUER in .env}
+      Authentication__Schemes__Bearer__ValidAudiences__0: ${API_JWT_AUDIENCE:?set API_JWT_AUDIENCE in .env}
+      Authentication__Schemes__Bearer__SigningKeys__0__Issuer: ${API_JWT_ISSUER:?set API_JWT_ISSUER in .env}
+      Authentication__Schemes__Bearer__SigningKeys__0__Value: ${API_JWT_SIGNING_KEY:?set API_JWT_SIGNING_KEY in .env}
       Storage__Provider: Postgres
       Storage__MigrateOnStartup: "true"
       ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"

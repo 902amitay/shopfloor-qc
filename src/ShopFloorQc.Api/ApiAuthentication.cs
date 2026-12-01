@@ -1,0 +1,175 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.OpenApi;
+
+namespace ShopFloorQc.Api;
+
+/// <summary>
+/// JWT bearer authentication and role policies (#20). Tokens are validated with the framework's JwtBearer handler,
+/// configured from <c>Authentication:Schemes:Bearer</c> (env, user-secrets or <c>dotnet user-jwts</c>; nothing committed).
+/// Every endpoint requires an authenticated user unless it opts out; the QC read endpoints require <see cref="Policies.Viewer"/>.
+/// </summary>
+public static class ApiAuthentication
+{
+    /// <summary>Configuration section read by the JwtBearer handler.</summary>
+    public const string BearerSection = "Authentication:Schemes:Bearer";
+
+    /// <summary>Minimum length of a symmetric signing key (HS256 needs at least 256 bits).</summary>
+    public const int MinSymmetricKeyBytes = 32;
+
+    /// <summary>Role names carried in the token's <c>role</c> claim.</summary>
+    public static class Roles
+    {
+        /// <summary>Read access to QC data.</summary>
+        public const string Viewer = "Viewer";
+
+        /// <summary>Reserved for future write operations (re-baseline, acknowledge alerts).</summary>
+        public const string QualityEngineer = "QualityEngineer";
+
+        /// <summary>Reserved for administration.</summary>
+        public const string Admin = "Admin";
+    }
+
+    /// <summary>Authorization policy names. Higher roles include the lower ones.</summary>
+    public static class Policies
+    {
+        /// <summary>Reads: Viewer, QualityEngineer or Admin.</summary>
+        public const string Viewer = "Viewer";
+
+        /// <summary>Reserved (no endpoint uses it yet): QualityEngineer or Admin.</summary>
+        public const string QualityEngineer = "QualityEngineer";
+
+        /// <summary>Reserved (no endpoint uses it yet): Admin.</summary>
+        public const string Admin = "Admin";
+    }
+
+    /// <summary>Register authentication, authorization policies and the OpenAPI security scheme.</summary>
+    public static IServiceCollection AddShopFloorAuthentication(this IServiceCollection services)
+    {
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, o =>
+        {
+            o.IncludeErrorDetails = false; // no token validation details in WWW-Authenticate
+            o.TokenValidationParameters.ClockSkew = TimeSpan.FromSeconds(30);
+            o.TokenValidationParameters.RequireExpirationTime = true;
+            o.TokenValidationParameters.RequireSignedTokens = true;
+            o.TokenValidationParameters.ValidateIssuer = true;
+            o.TokenValidationParameters.ValidateAudience = true;
+            o.TokenValidationParameters.ValidateLifetime = true;
+            o.TokenValidationParameters.ValidateIssuerSigningKey = true;
+        });
+
+        services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            .AddPolicy(Policies.Viewer, p => p.RequireAuthenticatedUser().RequireRole(Roles.Viewer, Roles.QualityEngineer, Roles.Admin))
+            .AddPolicy(Policies.QualityEngineer, p => p.RequireAuthenticatedUser().RequireRole(Roles.QualityEngineer, Roles.Admin))
+            .AddPolicy(Policies.Admin, p => p.RequireAuthenticatedUser().RequireRole(Roles.Admin));
+        return services;
+    }
+
+    /// <summary>OpenAPI document transformer: HTTP bearer (JWT) security scheme, required by default.</summary>
+    public static Task AddBearerSecurityScheme(OpenApiDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "JWT bearer token with a role claim (Viewer, QualityEngineer or Admin). /health and /health/live are anonymous.",
+        };
+        document.Security ??= [];
+        document.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", document)] = [] });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Fail closed: outside Development the API refuses to start unless token validation is fully configured
+    /// (issuer(s), audience(s), and either an HTTPS authority or a signing key of at least 256 bits per issuer).
+    /// In Development an unconfigured API starts, but every protected endpoint returns 401.
+    /// </summary>
+    public static void EnsureConfigured(IConfiguration configuration, IHostEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(environment);
+        if (environment.IsDevelopment())
+        {
+            return;
+        }
+
+        var problems = FindProblems(configuration.GetSection(BearerSection));
+        if (problems.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Refusing to start: authentication is not configured ({string.Join("; ", problems)}). Set {BearerSection} " +
+                "(ValidIssuer, ValidAudiences, SigningKeys or Authority) from environment variables or user-secrets.");
+        }
+    }
+
+    /// <summary>Configuration problems of the bearer section (empty when complete).</summary>
+    public static IReadOnlyList<string> FindProblems(IConfiguration bearer)
+    {
+        ArgumentNullException.ThrowIfNull(bearer);
+        var problems = new List<string>();
+        var issuers = Values(bearer, "ValidIssuer", "ValidIssuers");
+        var audiences = Values(bearer, "ValidAudience", "ValidAudiences");
+        var authority = bearer["Authority"];
+        var keys = bearer.GetSection("SigningKeys").GetChildren().Where(k => !string.IsNullOrWhiteSpace(k["Value"])).ToList();
+
+        if (audiences.Count == 0)
+        {
+            problems.Add("no ValidAudience(s)");
+        }
+
+        if (!string.IsNullOrWhiteSpace(authority))
+        {
+            if (!Uri.TryCreate(authority, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            {
+                problems.Add("Authority must be an absolute https URL");
+            }
+
+            return problems;
+        }
+
+        if (issuers.Count == 0)
+        {
+            problems.Add("no ValidIssuer(s)");
+        }
+
+        if (keys.Count == 0)
+        {
+            problems.Add("no SigningKeys and no Authority");
+        }
+
+        foreach (var key in keys)
+        {
+            if (!issuers.Contains(key["Issuer"] ?? string.Empty, StringComparer.Ordinal))
+            {
+                problems.Add($"signing key '{key.Key}' has no Issuer matching ValidIssuer(s)");
+            }
+
+            if (!TryKeyLength(key["Value"]!, out var length) || length < MinSymmetricKeyBytes)
+            {
+                problems.Add($"signing key '{key.Key}' must be base64 of at least {MinSymmetricKeyBytes} bytes");
+            }
+        }
+
+        return problems;
+    }
+
+    private static List<string> Values(IConfiguration section, string single, string list)
+    {
+        var values = section.GetSection(list).GetChildren().Select(c => c.Value).ToList();
+        values.Add(section[single]);
+        return values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).ToList();
+    }
+
+    private static bool TryKeyLength(string base64, out int length)
+    {
+        var buffer = new byte[base64.Length];
+        var ok = Convert.TryFromBase64String(base64, buffer, out length);
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer);
+        return ok;
+    }
+}

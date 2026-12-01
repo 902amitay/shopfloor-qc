@@ -18,4 +18,8 @@
     <ProjectReference Include="..\..\src\ShopFloorQc.Api\ShopFloorQc.Api.csproj" />
     <ProjectReference Include="..\..\src\ShopFloorQc.Gateway\ShopFloorQc.Gateway.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Shared runtime-key JWT helper (no committed keys). -->
+    <Compile Include="..\ShopFloorQc.Api.Tests\TestJwt.cs" Link="TestJwt.cs" />
+  </ItemGroup>
 </Project>

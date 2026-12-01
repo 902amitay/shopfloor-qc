@@ -27,9 +27,10 @@ Electric rules, **PostgreSQL** stores measurements, limits and rule violations, 
 chart state to a **React dashboard**.
 
 > [!NOTE]
-> ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design
-> and the Web API does not yet authenticate requests ([#20](https://github.com/902amitay/shopfloor-qc/issues/20)),
-> so keep it on loopback or a trusted network. See [Roadmap](#roadmap).
+> ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design.
+> The Web API requires JWT bearer tokens with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20));
+> it still has no rate limiting ([#41](https://github.com/902amitay/shopfloor-qc/issues/41)), so keep it on loopback or
+> a trusted network. See [Roadmap](#roadmap).
 
 ## Why
 
@@ -152,13 +153,13 @@ git clone https://github.com/902amitay/shopfloor-qc.git
 cd shopfloor-qc
 
 cp .env.example .env
-# Set POSTGRES_PASSWORD in .env to a long random value, e.g. `openssl rand -hex 24`.
-# It is intentionally empty in the example and compose refuses to start without it.
+# Set POSTGRES_PASSWORD (e.g. `openssl rand -hex 24`) and API_JWT_SIGNING_KEY (e.g. `openssl rand -base64 32`) in .env.
+# Both are intentionally empty in the example and compose refuses to start without them.
 
 docker compose up -d --build --wait
 
 curl http://127.0.0.1:5080/health
-curl http://127.0.0.1:5080/api/v1/devices
+curl -H "Authorization: Bearer $(tools/dev-token.sh Viewer 15)" http://127.0.0.1:5080/api/v1/devices
 # Dashboard: http://127.0.0.1:5173/
 
 docker compose down -v
@@ -268,9 +269,11 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | `Api:BaselineSize` | `25` | Points used for provisional limits before the gateway stores frozen ones |
 | `Api:ExposeOpenApi` | `false` | Serve `/openapi/v1.json` outside Development |
 | `Api:AllowRemoteAccess` | `false` | Explicit opt-in to listen beyond loopback (see below) |
+| `Authentication:Schemes:Bearer:*` | - | JWT validation: `Authority`, or `ValidIssuer` + `SigningKeys`, plus `ValidAudiences`; environment or user-secrets only. Outside Development the API refuses to start without it ([docs/API.md](docs/API.md)) |
 
 **Docker Compose** (`.env`, from `.env.example`): `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (required),
-`API_PORT` (default `5080`), `DASHBOARD_PORT` (default `5173`).
+`API_JWT_ISSUER`, `API_JWT_AUDIENCE`, `API_JWT_SIGNING_KEY` (required), `API_PORT` (default `5080`),
+`DASHBOARD_PORT` (default `5173`).
 
 ## API overview
 
@@ -281,14 +284,18 @@ Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/measurements` | Measurements in a time window (`from`, `to`, `limit`) |
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/chart` | Individuals chart: limits, points, moving ranges, rule hits, status |
 | GET | `/api/v1/violations` | Stored rule violations, newest first |
-| GET | `/health`, `/health/live` | Readiness and liveness |
+| GET | `/health`, `/health/live` | Readiness and liveness (anonymous, status only) |
+
+Every `/api/v1` endpoint requires a bearer token with a read role (`Viewer`, `QualityEngineer` or `Admin`);
+missing or invalid tokens get 401, valid tokens without a read role get 403, both as problem details.
 
 Full reference with parameters and error responses: [docs/API.md](docs/API.md).
 
 ## Security
 
-- **Loopback by default.** Until authentication lands ([#20](https://github.com/902amitay/shopfloor-qc/issues/20)),
-  the API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if
+- **Authentication.** JWT bearer tokens with Viewer / QualityEngineer / Admin role policies; the API fails closed
+  (refuses to start outside Development) without token-validation settings, and no signing key is committed.
+- **Loopback by default.** The API refuses to start if any listen URL, Kestrel endpoint or `HTTP_PORTS` setting is not loopback, or if
   `AllowedHosts` is a wildcard. The addresses Kestrel actually bound are checked again after start-up.
   `Api:AllowRemoteAccess=true` is the explicit opt-in, used only inside the compose network.
 - **Secrets from the environment.** Connection strings come from environment variables or user-secrets; `.env` is
@@ -323,7 +330,7 @@ shopfloor-qc/
 
 The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
 
-- [ ] API authentication and role-based authorization ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
+- [ ] API authentication and role-based authorization ([#20](https://github.com/902amitay/shopfloor-qc/issues/20); API part done, dashboard sign-in open)
 - [ ] API rate limiting and request timeouts ([#41](https://github.com/902amitay/shopfloor-qc/issues/41))
 - [ ] Measurement data retention and partitioning ([#42](https://github.com/902amitay/shopfloor-qc/issues/42))
 - [ ] Least-privilege database role ([#43](https://github.com/902amitay/shopfloor-qc/issues/43))

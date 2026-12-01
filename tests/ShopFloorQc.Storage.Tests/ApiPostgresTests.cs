@@ -12,9 +12,21 @@ public sealed class PostgresApiFactory(string connectionString, bool migrateOnSt
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        foreach (var (key, value) in ShopFloorQc.Api.Tests.TestJwt.Settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
         builder.UseSetting("Storage:Provider", "Postgres");
         builder.UseSetting("Storage:MigrateOnStartup", migrateOnStartup ? "true" : "false");
         builder.UseSetting("ConnectionStrings:ShopFloorQc", connectionString);
+    }
+
+    protected override void ConfigureClient(HttpClient client)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", ShopFloorQc.Api.Tests.TestJwt.Create(["Viewer"]));
     }
 }
 

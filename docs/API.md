@@ -5,7 +5,8 @@ writes measurements, frozen limits, violations and device status into the store.
 the API reads the PostgreSQL database the gateway writes ([STORAGE.md](STORAGE.md)). The default is an in-process
 `InMemoryQcStore`, which only has data in tests.
 
-Base path `/api/v1`. JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 9457 problem details
+Base path `/api/v1`. Every `/api/v1` endpoint requires a JWT bearer token with a read role (see
+[Authentication](#authentication)). JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 9457 problem details
 (`application/problem+json`); validation errors carry an `errors` object keyed by parameter.
 
 | Method | Path | Query | Returns |
@@ -15,9 +16,9 @@ Base path `/api/v1`. JSON, camelCase, timestamps ISO 8601 (UTC). Errors are RFC 
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/measurements` | `from`, `to` (ISO 8601; `from` inclusive, `to` exclusive), `limit` (1-5000, default 500) | Most recent measurements in the window, oldest first |
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/chart` | same, `limit` default 200 | Individuals chart: limits (`frozen` from the gateway, else `provisional` from the oldest `Api:BaselineSize` points), points with moving range and Western Electric rule hits, status `in-control` / `out-of-control` / `baseline-pending` |
 | GET | `/api/v1/violations` | `device`, `characteristic` (requires `device`), `from`, `to`, `limit` (1-1000, default 100) | Stored rule violations, newest first |
-| GET | `/health` | - | Readiness (store ping): `Healthy` 200 / `Unhealthy` 503, status text only |
-| GET | `/health/live` | - | Liveness: 200 while the process runs |
-| GET | `/openapi/v1.json` | - | OpenAPI 3 document; only in Development or with `Api:ExposeOpenApi=true` |
+| GET | `/health` | - | Readiness (store ping): `Healthy` 200 / `Unhealthy` 503, status text only; anonymous |
+| GET | `/health/live` | - | Liveness: 200 while the process runs; anonymous |
+| GET | `/openapi/v1.json` | - | OpenAPI 3 document with a `Bearer` (JWT) security scheme; only in Development (anonymous) or with `Api:ExposeOpenApi=true` (token required) |
 
 Names in routes and filters must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z` (`\z`, so a trailing newline is rejected). The gateway enforces the same rule
 on device and characteristic names at start-up.
@@ -25,25 +26,72 @@ on device and characteristic names at start-up.
 Provisional limits are computed from the same points they are tested against. They are a hint while the
 gateway has not frozen a baseline yet, not a Phase II test.
 
+## Authentication
+
+JWT bearer tokens (#20), validated by ASP.NET Core's `JwtBearer` handler (`Microsoft.AspNetCore.Authentication.JwtBearer`
+10.0.15, MIT). OIDC sign-in and a dashboard login are not part of this change.
+
+| Policy | Roles accepted (`role` claim) | Used by |
+|---|---|---|
+| `Viewer` | `Viewer`, `QualityEngineer`, `Admin` | every `/api/v1` read endpoint |
+| `QualityEngineer` | `QualityEngineer`, `Admin` | reserved for future writes (no endpoint yet) |
+| `Admin` | `Admin` | reserved (no endpoint yet) |
+
+- A fallback policy requires an authenticated user on every endpoint that does not opt out, so a new endpoint is
+  protected by default. Only `/health` and `/health/live` (and `/openapi/v1.json` in Development) are anonymous.
+- `/health` stays anonymous because container health checks and load balancers have no token. It returns the status
+  text only (`Healthy` / `Unhealthy`), no check names, device names or exception text.
+- 401 (no, expired, not-yet-valid, wrong issuer/audience, bad signature or unsigned token) and 403 (valid token without a
+  read role; role names are case-sensitive) are problem details. `WWW-Authenticate` is a bare `Bearer` with no
+  validation details. Clock skew is 30 s; tokens must be signed and carry `exp`.
+- Configuration lives under `Authentication:Schemes:Bearer`, from environment variables or user-secrets only; nothing
+  secret is committed. Outside Development the API **refuses to start** unless it has `ValidAudience(s)` and either
+  `Authority` (absolute https URL of the identity provider; keys come from its metadata) or `ValidIssuer(s)` plus
+  `SigningKeys` (each with an `Issuer` that matches and a base64 value of at least 32 bytes). In Development an
+  unconfigured API starts, but protected endpoints return 401.
+
+| Key (environment variable form) | Meaning |
+|---|---|
+| `Authentication__Schemes__Bearer__Authority` | Identity provider (https). Production option; use instead of shared keys |
+| `Authentication__Schemes__Bearer__ValidIssuer` (or `ValidIssuers__0`, ...) | Accepted `iss` |
+| `Authentication__Schemes__Bearer__ValidAudiences__0` (or `ValidAudience`) | Accepted `aud` |
+| `Authentication__Schemes__Bearer__SigningKeys__0__Issuer` / `__Value` | Symmetric key (base64, >= 32 bytes) for that issuer. Local/demo use |
+
+Development tokens come from `dotnet user-jwts`, which stores the signing key in user-secrets (`UserSecretsId`
+`shopfloorqc-api`). `appsettings.Development.json` holds only its issuer (`dotnet-user-jwts`) and audience
+(`shopfloorqc-api`), which are not secrets:
+
+```bash
+dotnet user-jwts create --project src/ShopFloorQc.Api --role Viewer --audience shopfloorqc-api --output token
+ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/ShopFloorQc.Api
+curl -H "Authorization: Bearer <token>" http://127.0.0.1:5080/api/v1/devices
+```
+
+For the compose stack, `tools/dev-token.sh [role] [minutes]` signs a short-lived token with `API_JWT_SIGNING_KEY` from
+`.env` ([DOCKER.md](DOCKER.md)). Tests sign tokens with a key generated at run time. The loopback guard
+(`Api:AllowRemoteAccess`) is independent of authentication and unchanged.
+
 ## Configuration
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Urls` | `http://127.0.0.1:5080` | Listen address. Loopback by default; the API has no authentication yet (M5 #20) |
+| `Urls` | `http://127.0.0.1:5080` | Listen address. Loopback by default (no TLS or rate limiting yet, #41) |
 | `AllowedHosts` | `localhost;127.0.0.1;[::1]` | Host header filter |
 | `Api:BaselineSize` | 25 | Points used for provisional limits (match the gateway's `SpcBaselineSize`) |
-| `Api:AllowRemoteAccess` | false | Unless this is true: (1) start-up fails when `Urls`, any `Kestrel:Endpoints:*:Url` (appsettings, env such as `Kestrel__Endpoints__Http__Url`, or command line such as `--Kestrel:Endpoints:Http:Url`) is not loopback (a hostname other than `localhost` counts as all interfaces), when `HTTP_PORTS`/`HTTPS_PORTS` is set, or when `AllowedHosts` is missing or not loopback-only (e.g. `*`, `0.0.0.0`, `+`); (2) after the server starts, the addresses it actually bound are checked and any non-loopback address stops the host with exit code 3; requests are aborted until that check has passed. Set it only on a trusted network until authentication lands |
+| `Api:AllowRemoteAccess` | false | Unless this is true: (1) start-up fails when `Urls`, any `Kestrel:Endpoints:*:Url` (appsettings, env such as `Kestrel__Endpoints__Http__Url`, or command line such as `--Kestrel:Endpoints:Http:Url`) is not loopback (a hostname other than `localhost` counts as all interfaces), when `HTTP_PORTS`/`HTTPS_PORTS` is set, or when `AllowedHosts` is missing or not loopback-only (e.g. `*`, `0.0.0.0`, `+`); (2) after the server starts, the addresses it actually bound are checked and any non-loopback address stops the host with exit code 3; requests are aborted until that check has passed. Set it only on a trusted network: tokens travel in clear text without TLS |
 | `Api:ExposeOpenApi` | false (true in `appsettings.Development.json`) | Serve `/openapi/v1.json` |
 
 ```bash
 ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/ShopFloorQc.Api
 curl http://127.0.0.1:5080/health
-curl http://127.0.0.1:5080/openapi/v1.json
+curl http://127.0.0.1:5080/openapi/v1.json        # anonymous in Development
+curl -H "Authorization: Bearer $(dotnet user-jwts create --project src/ShopFloorQc.Api --role Viewer --audience shopfloorqc-api --output token)" \
+  http://127.0.0.1:5080/api/v1/devices
 ```
 
 Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and
 `Cache-Control: no-store` (also on 500 and on rejected Host headers); Kestrel's `Server` header is off. A request with a
 Host header outside `AllowedHosts` gets 400 problem details.
 
-Not yet included: SignalR live stream (rest of #12), authentication/authorization (#20), CORS allow-list, CSP/HSTS (#21),
+Not yet included: SignalR live stream (rest of #12), OIDC sign-in and dashboard login (#20 follow-ups), CORS allow-list, CSP/HSTS (#21),
 rate limiting and request timeouts (#41).
