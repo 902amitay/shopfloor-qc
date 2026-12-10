@@ -10,11 +10,11 @@
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](compose.yaml)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](dashboard/package.json)
 [![Good first issues](https://img.shields.io/github/issues/902amitay/shopfloor-qc/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/902amitay/shopfloor-qc/labels/good%20first%20issue)
-[![Discussions](https://img.shields.io/github/discussions/902amitay/shopfloor-qc?logo=github)](https://github.com/902amitay/shopfloor-qc/discussions)
 
 [Features](#features) ·
 [Architecture](#architecture) ·
 [Quick start](#quick-start) ·
+[SPC library](#using-the-spc-library) ·
 [Configuration](#configuration) ·
 [Security](#security) ·
 [Roadmap](#roadmap)
@@ -193,13 +193,17 @@ dotnet run --project src/ShopFloorQc.Gateway
 
 # Web API (OpenAPI document at /openapi/v1.json in Development)
 ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/ShopFloorQc.Api
-curl http://127.0.0.1:5080/health
+curl http://127.0.0.1:5080/health   # anonymous; every /api/v1 route needs a JWT
 
 # Dashboard
 cd dashboard
 npm ci
 npm run dev
 ```
+
+`/health` is anonymous, but every `/api/v1` route requires a signed JWT. The quickest way to try the authenticated API
+is the Docker Compose stack above together with `tools/dev-token.sh`; to run the API from source, configure token
+validation as described in [Configuration](#configuration) and [docs/API.md](docs/API.md).
 
 By default the API uses the in-memory store and the gateway does not persist. To run both against PostgreSQL, set
 the connection string with user-secrets or the environment and select the provider:
@@ -222,9 +226,55 @@ Storage__Provider=Postgres dotnet run --project src/ShopFloorQc.Api
 | Dashboard | `cd dashboard && npm ci && npm run lint && npm test && npm run build` | oxlint, Vitest, TypeScript build |
 
 CI runs the .NET suite on Ubuntu and Windows, the PostgreSQL suite against a PostgreSQL 17 service container, the
-gateway/simulator integration tests under a capped thread pool (that job detects a synchronous FluentModbus `Stop`
-probabilistically: 2 of 10 runs at 4 CPUs and 3 of 10 at 2 CPUs in review runs, about 20-30% per run), the dashboard
-checks, a Docker Compose smoke test of the full stack, and a gitleaks secret scan.
+gateway/simulator integration tests a second time under a capped thread pool (to catch blocking calls that only
+deadlock when the pool is starved), the dashboard checks, a Docker Compose smoke test of the full stack, and a
+gitleaks secret scan.
+
+## Using the SPC library
+
+`src/ShopFloorQc.Spc` has no dependencies beyond the .NET runtime, so it can be used on its own, without the gateway,
+the API or a database. It is not published to NuGet yet; reference the project directly:
+
+```bash
+dotnet add <your-project> reference path/to/shopfloor-qc/src/ShopFloorQc.Spc/ShopFloorQc.Spc.csproj
+```
+
+```csharp
+using ShopFloorQc.Spc;
+
+// Phase I: readings from a stable period (bore diameter, mm) set the control limits.
+double[] baseline =
+[
+    25.01, 24.99, 25.00, 25.02, 24.98, 25.00, 25.01, 24.99, 25.00, 25.01,
+    24.99, 25.02, 25.00, 24.98, 25.01, 25.00, 24.99, 25.01, 25.00, 24.99,
+];
+var limits = IndividualsChart.Compute(baseline);   // I-MR: sigma = MR-bar / 1.128
+Console.WriteLine($"CL={limits.Center:F3} UCL={limits.Ucl:F3} LCL={limits.Lcl:F3}");
+// CL=25.000 UCL=25.048 LCL=24.952
+
+// Phase II: test new readings against the frozen limits with Western Electric rules 1-4.
+double[] readings = [25.00, 25.01, 24.99, 25.00, 25.09, 25.00];
+foreach (var v in WesternElectricRules.Evaluate(readings, limits.Center, limits.Sigma))
+{
+    Console.WriteLine($"{v.Rule} at reading #{v.Index}");
+}
+// Rule1BeyondThreeSigma at reading #4
+
+// Process capability against the specification limits 24.90 .. 25.10 mm.
+var capability = Capability.Compute(limits.Center, limits.Sigma, lsl: 24.90, usl: 25.10);
+Console.WriteLine($"Cp={capability.Cp:F2} Cpk={capability.Cpk:F2}");
+// Cp=2.10 Cpk=2.10
+
+// X-bar/R limits from rational subgroups (n = 2..10).
+double[][] subgroups = [[25.01, 24.99, 25.00], [25.02, 24.98, 25.00], [25.01, 24.99, 25.00], [25.00, 25.01, 24.99]];
+var xbar = XbarRChart.Compute(subgroups);
+Console.WriteLine($"X-bar UCL={xbar.XbarUcl:F3} LCL={xbar.XbarLcl:F3} R-UCL={xbar.RUcl:F3}");
+// X-bar UCL=25.026 LCL=24.974 R-UCL=0.064
+```
+
+The API surface is `IndividualsChart`, `XbarRChart`, `Capability`, `WesternElectricRules`, `ControlChartConstants` and
+`Statistics`. Every public member has XML documentation. The gateway's `SpcMonitorService` is a complete example of the
+frozen-baseline workflow.
 
 ## Configuration
 

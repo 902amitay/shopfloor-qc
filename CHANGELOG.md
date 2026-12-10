@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- README: usage example for the SPC library; documentation of the local-development authentication requirement.
+- Bug report template asks for the environment (OS, .NET SDK, Docker).
 - Dashboard alert list and acknowledge flow (#17). The dashboard has a sign-in form (the token is posted once to
   `POST /api/v1/session`, cleared from the page at once, never written to web storage) and shows
   `GET /api/v1/alerts` with `state`, `device`, `from`, `to` (UTC) and `limit` filters, newest first, refreshed every
@@ -88,7 +90,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - CI job `Gateway integration (capped thread pool)`: `ShopFloorQc.Gateway.IntegrationTests` on Ubuntu with
   `DOTNET_ThreadPool_ForceMaxWorkerThreads=4`, `--blame-hang-timeout` 90 s, a 180 s step timeout, and a 10-minute job
   timeout. It detects a synchronous FluentModbus `Stop` under pool pressure probabilistically (2 of 10 runs at
-  4 CPUs and 3 of 10 at 2 CPUs in review runs, about 20-30% per run) (#44).
+  4 CPUs and 3 of 10 at 2 CPUs in test runs, about 20-30% per run) (#44).
 - API rate limiting and request timeouts (#41): sliding window per client (token issuer + subject, else remote IP),
   429 problem details with `Retry-After`, applied before authorization; per-request timeout (default 10 s) that
   cancels the request token through the store to the EF Core / Npgsql query, 504 problem details; health endpoints
