@@ -9,6 +9,8 @@
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](global.json)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](compose.yaml)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](dashboard/package.json)
+[![Good first issues](https://img.shields.io/github/issues/902amitay/shopfloor-qc/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/902amitay/shopfloor-qc/labels/good%20first%20issue)
+[![Discussions](https://img.shields.io/github/discussions/902amitay/shopfloor-qc?logo=github)](https://github.com/902amitay/shopfloor-qc/discussions)
 
 [Features](#features) ·
 [Architecture](#architecture) ·
@@ -375,6 +377,11 @@ Out of scope for the MVP: writing to devices, PLC programming, ERP/MES integrati
 
 Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, test and review workflow,
 and see [CHANGELOG.md](CHANGELOG.md) for notable changes.
+
+- New here? Pick up a [good first issue](https://github.com/902amitay/shopfloor-qc/labels/good%20first%20issue) or a
+  [help wanted](https://github.com/902amitay/shopfloor-qc/labels/help%20wanted) issue.
+- Questions and ideas are welcome in [Discussions](https://github.com/902amitay/shopfloor-qc/discussions).
+- Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 ## License
 
