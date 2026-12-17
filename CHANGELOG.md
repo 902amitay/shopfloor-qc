@@ -65,6 +65,7 @@ All notable changes to this project are documented here. The format follows [Kee
   or is not `ON DELETE RESTRICT`.
 
 ### Fixed
+- Pin the transitive `Microsoft.Bcl.Cryptography` dependency to 10.0.16 (central transitive pinning) to resolve GHSA-jhxf-6qff-p2jg (CVE-2026-128145).
 - Flaky gateway/simulator integration tests, mostly on the Windows runner (#44). The simulator stopped its
   FluentModbus server with a synchronous wait on a thread-pool thread (sync-over-async), which on a 2-vCPU runner
   starved the pool for seconds while the tests compared real time against 200 ms / 1.5 s / 2 s thresholds.
