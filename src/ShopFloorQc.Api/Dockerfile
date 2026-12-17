@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Web API image. Build context: repository root (docker compose sets it).
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404-alpine3.24@sha256:0294f285d062afacc8b5f6d7febb0cd4ee879320e5585fa15f2f4ebf1feb9ba7 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-alpine3.24@sha256:044eb0d119adb0b9f8a2a9ad039742d61aa70ff17a8e9d67648464250da0193e AS build
 WORKDIR /src
 # Restore first (cached layer): only build props and project files.
 COPY global.json Directory.Build.props Directory.Packages.props ./
@@ -15,7 +15,7 @@ COPY src/ShopFloorQc.Storage.Postgres/ src/ShopFloorQc.Storage.Postgres/
 COPY src/ShopFloorQc.Api/ src/ShopFloorQc.Api/
 RUN dotnet publish src/ShopFloorQc.Api/ShopFloorQc.Api.csproj -c Release -o /app --no-restore -p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-alpine3.24@sha256:21c3f9798416cba4c0576a947c286231cb71ea2884896cb968253f5c9668f930 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-alpine3.24@sha256:9dd98219c969bce690111b002347724bbcb903c4604ec3bd09b452ed640b816a AS final
 WORKDIR /app
 COPY --from=build --chown=root:root /app ./
 # Non-root: the image's built-in "app" user (UID 1654). Files stay root-owned and read-only for it.
