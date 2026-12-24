@@ -349,6 +349,7 @@ export default function AlertsPanel({ api, role, onUnauthorized, pollIntervalMs 
         {limitReached ? ' The limit was reached, so older alerts are not shown. Narrow the date range or device, or raise the limit.' : ''}
       </p>
 
+      <div className="table-scroll" role="region" aria-label="Alerts table" tabIndex={0}>
       <table className="alerts" aria-busy={loading}>
         <caption className="visually-hidden">Alerts raised from rule violations</caption>
         <thead>
@@ -414,6 +415,7 @@ export default function AlertsPanel({ api, role, onUnauthorized, pollIntervalMs 
           ))}
         </tbody>
       </table>
+      </div>
     </section>
   )
 }
@@ -433,12 +435,12 @@ function AlertRows({ alert: a, columns, mayAcknowledge, active, onAcknowledge, f
     <>
       <tr data-testid={`alert-${a.id}`}>
         <td className={`severity-${a.severity.toLowerCase().replace(/[^a-z]/g, '')}`}>{a.severity}</td>
-        <td>{a.rule} – {a.ruleName}</td>
-        <td>{a.device}</td>
-        <td>{a.characteristic}</td>
-        <td>{a.value}</td>
+        <td className="col-rule">{a.rule} – {a.ruleName}</td>
+        <td className="col-nowrap">{a.device}</td>
+        <td className="col-nowrap">{a.characteristic}</td>
+        <td className="col-nowrap">{a.value}</td>
         <td><time dateTime={a.raisedAt}>{formatUtc(a.raisedAt)}</time></td>
-        <td>{a.state}</td>
+        <td className="col-nowrap">{a.state}</td>
         <td>
           {a.acknowledgedBy ? (
             <>
@@ -451,7 +453,7 @@ function AlertRows({ alert: a, columns, mayAcknowledge, active, onAcknowledge, f
           )}
         </td>
         {mayAcknowledge ? (
-          <td>
+          <td className="col-action">
             {open ? (
               <button
                 type="button"

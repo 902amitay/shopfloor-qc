@@ -4,7 +4,9 @@
   background: #f5f7fa;
 }
 body { margin: 0; }
-main { max-width: 960px; margin: 0 auto; padding: 24px; }
+main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-scroll:focus-visible { outline-offset: -3px; }
 table { width: 100%; border-collapse: collapse; background: #fff; }
 th, td { padding: 8px 12px; border-bottom: 1px solid #e3e7ee; text-align: left; }
 .status-capable { color: #1a7f37; font-weight: 600; }
@@ -31,4 +33,13 @@ button:disabled { cursor: not-allowed; opacity: 0.6; }
 .severity-high { color: #cf222e; font-weight: 600; }
 .severity-medium { color: #9a6700; font-weight: 600; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-table.alerts td { vertical-align: top; overflow-wrap: anywhere; }
+/* Keep words, timestamps and the action button intact; long unbroken notes may still wrap anywhere. */
+table.alerts td { vertical-align: top; overflow-wrap: break-word; }
+table.alerts .col-rule, table.alerts .col-nowrap, table.alerts time { white-space: nowrap; }
+table.alerts .col-action button { white-space: nowrap; }
+table.alerts .ack-note { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  main { padding: 12px; }
+  .panel { padding: 8px 10px 12px; }
+  th, td { padding: 6px 8px; }
+}
