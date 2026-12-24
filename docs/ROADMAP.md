@@ -24,9 +24,9 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 - [x] Make gateway/simulator integration tests independent of wall-clock thresholds (#44)
 
 ### M2 - SPC + persistence
-- [ ] X-bar/S and I-MR charts
+- [ ] X-bar/S and I-MR charts (#7: I-MR limits are implemented in the SPC library (`IndividualsChart`) and served by the chart API; X-bar/S is not implemented yet)
 - [ ] Pp/Ppk (overall sigma) next to Cp/Cpk (within sigma)
-- [ ] Validate calculations against published reference datasets
+- [x] Validate calculations against published reference datasets (#9: PR #80 added reference tests for X-bar/R limits (OSU Extension EM 9109) and I-MR limits and Cp/Cpk (NIST/SEMATECH e-Handbook))
 - [ ] Configurable rule sets (Western Electric / Nelson), per characteristic
 - [x] EF Core persistence of measurements, frozen limits and violations (#11: PostgreSQL via Npgsql, migrations, CI service-container integration tests instead of Testcontainers)
 - [ ] Baseline management: persist frozen limits, manual re-baseline, limit history (#26)
