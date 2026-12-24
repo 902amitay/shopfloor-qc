@@ -10,7 +10,7 @@ import {
   type AlertState,
 } from './alertsApi'
 import { NOTE_MAX_LENGTH, validateNote } from './note'
-import { canAcknowledge, describeError, formatUtc } from './alertsView'
+import { canAcknowledge, describeError, formatUtc, formatValue } from './alertsView'
 
 type Filters = { state: AlertState | 'All'; device: string; from: string; to: string; limit: string }
 
@@ -438,7 +438,7 @@ function AlertRows({ alert: a, columns, mayAcknowledge, active, onAcknowledge, f
         <td className="col-rule">{a.rule} – {a.ruleName}</td>
         <td className="col-nowrap">{a.device}</td>
         <td className="col-nowrap">{a.characteristic}</td>
-        <td className="col-nowrap">{a.value}</td>
+        <td className="col-nowrap col-value" title={String(a.value)}>{formatValue(a.value)}</td>
         <td><time dateTime={a.raisedAt}>{formatUtc(a.raisedAt)}</time></td>
         <td className="col-nowrap">{a.state}</td>
         <td>

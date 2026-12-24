@@ -4,7 +4,7 @@
   background: #f5f7fa;
 }
 body { margin: 0; }
-main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+main { max-width: 1320px; margin: 0 auto; padding: 24px; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table-scroll:focus-visible { outline-offset: -3px; }
 table { width: 100%; border-collapse: collapse; background: #fff; }
@@ -37,6 +37,9 @@ button:disabled { cursor: not-allowed; opacity: 0.6; }
 table.alerts td { vertical-align: top; overflow-wrap: break-word; }
 table.alerts .col-rule, table.alerts .col-nowrap, table.alerts time { white-space: nowrap; }
 table.alerts .col-action button { white-space: nowrap; }
+table.alerts th, table.alerts td { padding: 8px 6px; }
+table.alerts .col-value { text-align: right; font-variant-numeric: tabular-nums; }
+table.alerts th:nth-child(5) { text-align: right; }
 table.alerts .ack-note { overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   main { padding: 12px; }
