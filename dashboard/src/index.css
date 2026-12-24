@@ -84,3 +84,9 @@ table.alerts .ack-note { overflow-wrap: anywhere; }
 .chart-stats dt { font-size: 0.8em; color: #57606a; }
 .chart-stats dd { margin: 0; font-weight: 600; }
 .chart-rules { margin-top: 4px; }
+table.capability td, table.capability th { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* On phones the chart keeps a readable width and scrolls sideways instead of shrinking its labels. */
+.chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 640px) {
+  .control-chart { min-width: 680px; }
+}

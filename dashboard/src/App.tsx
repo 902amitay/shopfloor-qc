@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { capabilityStatus, tryCapability } from './spc'
-import { demoCharacteristics, type Characteristic } from './demoData'
 import { createAuthClient, type SessionInfo } from './auth'
 import { createAlertsApi } from './alertsApi'
 import AlertsPanel from './AlertsPanel'
 import SignIn from './SignIn'
 import ChartPanel from './ChartPanel'
 import { createChartApi } from './chartApi'
+import CapabilityPanel from './CapabilityPanel'
+import { createCapabilityApi } from './capabilityApi'
 
 type AuthClient = ReturnType<typeof createAuthClient>
 
 interface AppProps {
-  characteristics?: Characteristic[]
   /** The session client. Tests pass one built on a fake `fetch`. */
   auth?: AuthClient
   /** Alert refresh interval in ms (0 turns polling off). */
@@ -30,10 +29,11 @@ function fromSession(session: SessionInfo): SessionState {
     : { status: 'signedOut', notice: null }
 }
 
-export default function App({ characteristics = demoCharacteristics, auth, pollIntervalMs }: AppProps) {
+export default function App({ auth, pollIntervalMs }: AppProps) {
   const client = useMemo(() => auth ?? createAuthClient(), [auth])
   const alertsApi = useMemo(() => createAlertsApi(client.apiFetch), [client])
   const chartApi = useMemo(() => createChartApi(client.apiFetch), [client])
+  const capabilityApi = useMemo(() => createCapabilityApi(client.apiFetch), [client])
   const [session, setSession] = useState<SessionState>({ status: 'loading' })
   const [signOutError, setSignOutError] = useState<string | null>(null)
 
@@ -95,41 +95,9 @@ export default function App({ characteristics = demoCharacteristics, auth, pollI
           {signOutError ? <p role="alert" className="error">{signOutError}</p> : null}
           <ChartPanel api={chartApi} onUnauthorized={expired} />
           <AlertsPanel api={alertsApi} role={session.role} onUnauthorized={expired} pollIntervalMs={pollIntervalMs} />
+          <CapabilityPanel api={capabilityApi} onUnauthorized={expired} />
         </>
       ) : null}
-
-      <h2>Capability (demo data)</h2>
-      <p className="note">Demo data. Live gateway data arrives in a later milestone.</p>
-      <div className="table-scroll" role="region" aria-label="Capability table" tabIndex={0}>
-      <table>
-        <thead>
-          <tr>
-            <th>Characteristic</th>
-            <th>LSL</th>
-            <th>USL</th>
-            <th>Cp</th>
-            <th>Cpk</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {characteristics.map((c) => {
-            const result = tryCapability(c.samples, c.lsl, c.usl)
-            const status = result ? capabilityStatus(result.cpk) : 'insufficient-data'
-            return (
-              <tr key={c.id} data-testid={`row-${c.id}`}>
-                <td>{c.name}</td>
-                <td>{c.lsl}</td>
-                <td>{c.usl}</td>
-                <td>{result ? result.cp.toFixed(2) : 'n/a'}</td>
-                <td>{result ? result.cpk.toFixed(2) : 'n/a'}</td>
-                <td className={`status-${status}`}>{status.replace('-', ' ')}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      </div>
     </main>
   )
 }

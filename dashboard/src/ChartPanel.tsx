@@ -193,7 +193,9 @@ export default function ChartPanel({ api, onUnauthorized, pollIntervalMs = 15_00
 
       {chart !== null && chart.points.length > 0 ? (
         <>
-          <ControlChart chart={chart} />
+          <div className="chart-scroll" role="region" aria-label="Control chart" tabIndex={0}>
+            <ControlChart chart={chart} />
+          </div>
           <ul className="chart-legend" aria-label="Chart legend">
             <li><span className="key key-series" /> Measurement</li>
             <li><span className="key key-violation" /> Rule violation (point to a marker for the rules)</li>

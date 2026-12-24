@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
+using ShopFloorQc.Spc;
 using ShopFloorQc.Storage;
 
 namespace ShopFloorQc.Api;
@@ -37,6 +38,10 @@ public static class QcEndpoints
         api.MapGet("/alerts", ListAlerts)
             .WithName("ListAlerts")
             .WithSummary("Alerts raised from rule violations, newest first.");
+
+        api.MapGet("/capability", GetCapability)
+            .WithName("GetCapability")
+            .WithSummary("Cp/Cpk per characteristic with configured specification limits, from recent measurements.");
 
         api.MapPost("/alerts/{id:long}/acknowledge", AcknowledgeAlert)
             .WithName("AcknowledgeAlert")
@@ -215,4 +220,33 @@ public static class QcEndpoints
            || await store.GetLimitsAsync(device, characteristic, ct).ConfigureAwait(false) is not null;
 
     private static ProblemHttpResult NotFound(string detail) => TypedResults.Problem(detail, statusCode: StatusCodes.Status404NotFound, title: "Not found");
+    internal static async Task<Ok<CapabilityDto[]>> GetCapability(IQcStore store, IOptions<CapabilityOptions> options, CancellationToken ct)
+    {
+        var settings = options.Value;
+        var result = new List<CapabilityDto>(settings.Specifications.Count);
+        foreach (var spec in settings.Specifications.OrderBy(s => s.Device, StringComparer.Ordinal).ThenBy(s => s.Characteristic, StringComparer.Ordinal))
+        {
+            var data = await store.GetMeasurementsAsync(spec.Device, spec.Characteristic, new QueryWindow(null, null, settings.SampleSize), ct).ConfigureAwait(false);
+            var values = data.Select(m => m.Value).ToArray();
+            double? mean = null, sigma = null, cp = null, cpk = null;
+            var status = "insufficient-data";
+            if (values.Length >= 2)
+            {
+                var s = Statistics.SampleStdDev(values);
+                mean = Statistics.Mean(values);
+                if (s > 0 && double.IsFinite(s))
+                {
+                    var capability = Capability.Compute(mean.Value, s, spec.Lsl, spec.Usl);
+                    sigma = s;
+                    cp = capability.Cp;
+                    cpk = capability.Cpk;
+                    status = cpk >= 1.33 ? "capable" : cpk >= 1.0 ? "marginal" : "incapable";
+                }
+            }
+
+            result.Add(new CapabilityDto(spec.Device, spec.Characteristic, spec.Lsl, spec.Usl, values.Length, mean, sigma, cp, cpk, status));
+        }
+
+        return TypedResults.Ok(result.ToArray());
+    }
 }

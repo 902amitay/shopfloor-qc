@@ -17,6 +17,8 @@ public static class ApiHost
         ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
         services.AddOptions<ApiOptions>().Bind(builder.Configuration.GetSection(ApiOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<CapabilityOptions>().Bind(builder.Configuration.GetSection(CapabilityOptions.SectionName)).ValidateDataAnnotations().ValidateOnStart();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<CapabilityOptions>, CapabilityOptionsValidator>();
         services.AddOptions<SessionOptions>()
             .Bind(builder.Configuration.GetSection(SessionOptions.SectionName))
             .Validate(
