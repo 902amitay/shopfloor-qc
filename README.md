@@ -30,13 +30,18 @@ chart state to a **React dashboard**.
 
 ## Dashboard
 
-The dashboard after signing in, running against the local docker-compose stack (simulator, gateway, PostgreSQL, API):
+The dashboard after signing in, running against the local docker-compose stack (simulator, gateway, PostgreSQL, API).
+The alerts list is filtered to the 8 newest alerts:
 
-![ShopFloor QC dashboard: the alerts list with live alerts raised by the simulator, filters, and the capability table](docs/images/dashboard-alerts.png)
+![ShopFloor QC dashboard: live individuals and moving-range control chart, the alerts list with live alerts raised by the simulator, and the capability table](docs/images/dashboard-overview.png)
 
-The alerts list shows rule violations raised by the gateway from simulated device readings, with filters by state,
-device and time range, and an acknowledge action for the QualityEngineer and Admin roles. The capability table below
-it still renders demo data; live chart data and control charts in the dashboard are on the [roadmap](#roadmap).
+The control chart shows the latest measurements of one device and characteristic from the API as individuals and
+moving-range charts, with the center line, control limits and rule-violation markers. The device and characteristic
+can be selected, and the chart refreshes every 15 seconds. The alerts list shows rule violations raised by the
+gateway from simulated device readings, with filters by state, device and time range, and an acknowledge action for
+the QualityEngineer and Admin roles. The capability table below it still renders demo data.
+
+![ShopFloor QC control chart for sim-01 HR1 with individuals and moving-range panels](docs/images/dashboard-control-chart.png)
 
 Before signing in, the dashboard asks for a short-lived access token:
 
@@ -95,8 +100,9 @@ and flags out-of-control signals while the parts are still being made, without w
 
 **Dashboard** (`dashboard/`)
 - React 19 + Vite + TypeScript. Sign in with a short-lived token (same-origin HttpOnly session cookie, nothing in web
-  storage), list alerts from the API with filters, and acknowledge them with an optional note (`QualityEngineer` or
-  `Admin` only). The capability table still renders demo data; live chart data is on the roadmap
+  storage), list alerts from the API with filters, acknowledge them with an optional note (`QualityEngineer` or
+  `Admin` only), and draw a live individuals and moving-range control chart with control limits and rule-violation
+  markers for a selected device and characteristic. The capability table still renders demo data
   ([docs/DASHBOARD.md](docs/DASHBOARD.md)).
 
 ## Architecture
@@ -431,7 +437,7 @@ The full milestone plan is in [docs/ROADMAP.md](docs/ROADMAP.md). Next up:
 - [ ] Measurement data retention and partitioning ([#42](https://github.com/902amitay/shopfloor-qc/issues/42))
 - [ ] Least-privilege database role ([#43](https://github.com/902amitay/shopfloor-qc/issues/43))
 - [x] Deterministic gateway/simulator integration tests ([#44](https://github.com/902amitay/shopfloor-qc/issues/44))
-- [ ] SignalR live stream ([#12](https://github.com/902amitay/shopfloor-qc/issues/12)) and live control charts in the dashboard ([#13](https://github.com/902amitay/shopfloor-qc/issues/13), [#27](https://github.com/902amitay/shopfloor-qc/issues/27))
+- [ ] SignalR live stream ([#12](https://github.com/902amitay/shopfloor-qc/issues/12)) and control-chart history and filters in the dashboard ([#13](https://github.com/902amitay/shopfloor-qc/issues/13), [#27](https://github.com/902amitay/shopfloor-qc/issues/27))
 - [ ] X-bar/S and I-MR charts, Pp/Ppk, configurable Western Electric / Nelson rule sets ([#7](https://github.com/902amitay/shopfloor-qc/issues/7), [#8](https://github.com/902amitay/shopfloor-qc/issues/8), [#10](https://github.com/902amitay/shopfloor-qc/issues/10))
 - [x] Alert model and acknowledge API ([#16](https://github.com/902amitay/shopfloor-qc/issues/16)); [x] dashboard alert list and acknowledge ([#17](https://github.com/902amitay/shopfloor-qc/issues/17)); notifiers and de-duplication still open ([#18](https://github.com/902amitay/shopfloor-qc/issues/18), [#19](https://github.com/902amitay/shopfloor-qc/issues/19))
 
