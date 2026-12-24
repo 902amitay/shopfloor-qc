@@ -10,6 +10,7 @@ import {
   type AlertState,
 } from './alertsApi'
 import { NOTE_MAX_LENGTH, validateNote } from './note'
+import { ruleLabel } from './ruleNames'
 import { canAcknowledge, describeError, formatUtc, formatValue } from './alertsView'
 
 type Filters = { state: AlertState | 'All'; device: string; from: string; to: string; limit: string }
@@ -435,7 +436,7 @@ function AlertRows({ alert: a, columns, mayAcknowledge, active, onAcknowledge, f
     <>
       <tr data-testid={`alert-${a.id}`}>
         <td className={`severity-${a.severity.toLowerCase().replace(/[^a-z]/g, '')}`}>{a.severity}</td>
-        <td className="col-rule">{a.rule} – {a.ruleName}</td>
+        <td className="col-rule" title={a.ruleName}>{ruleLabel(a.rule)}</td>
         <td className="col-nowrap">{a.device}</td>
         <td className="col-nowrap">{a.characteristic}</td>
         <td className="col-nowrap col-value" title={String(a.value)}>{formatValue(a.value)}</td>
