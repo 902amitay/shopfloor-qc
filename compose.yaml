@@ -82,6 +82,25 @@ services:
       Authentication__Session__AllowInsecureCookies: "true"
       Authentication__Session__AllowedOrigins__0: "http://127.0.0.1:${DASHBOARD_PORT:-5173}"
       Authentication__Session__AllowedOrigins__1: "http://localhost:${DASHBOARD_PORT:-5173}"
+      # Specification limits for the capability table (GET /api/v1/capability). Demo values for the simulator's
+      # characteristics, which vary around 25.00. Change them to the limits of your own process.
+      Capability__SampleSize: "500"
+      Capability__Specifications__0__Device: sim-01
+      Capability__Specifications__0__Characteristic: HR1
+      Capability__Specifications__0__Lsl: "24.80"
+      Capability__Specifications__0__Usl: "25.20"
+      Capability__Specifications__1__Device: sim-01
+      Capability__Specifications__1__Characteristic: HR2
+      Capability__Specifications__1__Lsl: "24.80"
+      Capability__Specifications__1__Usl: "25.20"
+      Capability__Specifications__2__Device: sim-01
+      Capability__Specifications__2__Characteristic: HR3
+      Capability__Specifications__2__Lsl: "24.80"
+      Capability__Specifications__2__Usl: "25.20"
+      Capability__Specifications__3__Device: sim-01
+      Capability__Specifications__3__Characteristic: HR4
+      Capability__Specifications__3__Lsl: "24.80"
+      Capability__Specifications__3__Usl: "25.20"
       Storage__Provider: Postgres
       Storage__MigrateOnStartup: "true"
       ConnectionStrings__ShopFloorQc: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"

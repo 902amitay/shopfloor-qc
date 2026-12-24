@@ -49,3 +49,26 @@ public sealed record AlertDto(
 
 /// <summary>Optional body of <c>POST /api/v1/alerts/{id}/acknowledge</c>. <c>AcknowledgedBy</c> is never taken from the body.</summary>
 public sealed record AcknowledgeAlertRequest(string? Note);
+
+/// <summary>Capability (Cp/Cpk) of one characteristic against its configured specification limits.</summary>
+/// <param name="Device">Device name.</param>
+/// <param name="Characteristic">Characteristic name.</param>
+/// <param name="Lsl">Configured lower specification limit.</param>
+/// <param name="Usl">Configured upper specification limit.</param>
+/// <param name="SampleCount">Number of recent measurements used.</param>
+/// <param name="Mean">Sample mean, or null with fewer than two measurements.</param>
+/// <param name="Sigma">Sample standard deviation used, or null when undefined.</param>
+/// <param name="Cp">Potential capability, or null when undefined.</param>
+/// <param name="Cpk">Actual capability, or null when undefined.</param>
+/// <param name="Status">capable (Cpk &gt;= 1.33), marginal (1.0 &lt;= Cpk &lt; 1.33), incapable (Cpk &lt; 1.0) or insufficient-data.</param>
+public sealed record CapabilityDto(
+    string Device,
+    string Characteristic,
+    double Lsl,
+    double Usl,
+    int SampleCount,
+    double? Mean,
+    double? Sigma,
+    double? Cp,
+    double? Cpk,
+    string Status);
