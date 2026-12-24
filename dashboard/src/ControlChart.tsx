@@ -151,7 +151,6 @@ function Panel({ points, top, height, title, value, lines, sigmaLines = [], xTic
             <circle cx={x(i)} cy={y(v)} r={5.5}>
               <title>{label}</title>
             </circle>
-            <text x={x(i)} y={y(v) - 9} textAnchor="middle" className="chart-violation-label">{p.rules.join(',')}</text>
           </g>
         ) : (
           <circle key={i} cx={x(i)} cy={y(v)} r={2.8} className="chart-point">

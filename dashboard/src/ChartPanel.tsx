@@ -196,7 +196,7 @@ export default function ChartPanel({ api, onUnauthorized, pollIntervalMs = 15_00
           <ControlChart chart={chart} />
           <ul className="chart-legend" aria-label="Chart legend">
             <li><span className="key key-series" /> Measurement</li>
-            <li><span className="key key-violation" /> Rule violation (rule number shown)</li>
+            <li><span className="key key-violation" /> Rule violation (point to a marker for the rules)</li>
             <li><span className="key key-center" /> Center line (CL)</li>
             <li><span className="key key-limit" /> Control limits (UCL, LCL)</li>
             <li><span className="key key-sigma" /> ±1σ and ±2σ</li>
@@ -219,7 +219,7 @@ export default function ChartPanel({ api, onUnauthorized, pollIntervalMs = 15_00
             <p className="note">The baseline is not complete yet, so limits may be provisional or missing.</p>
           ) : null}
           <p className="note chart-rules">
-            Western Electric rules: {Object.values(RULE_LABELS).join(' · ')}.
+            Western Electric rules: {Object.values(RULE_LABELS).join(' · ')}.{' '}
             {pollIntervalMs > 0 ? ` Refreshes every ${Math.round(pollIntervalMs / 1000)} s` : ''}
             {updatedAt ? `; last updated ${formatUtc(updatedAt)}` : ''}.
           </p>
