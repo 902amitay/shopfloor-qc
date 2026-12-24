@@ -21,6 +21,20 @@ Token sign-in is off outside Development unless `Authentication:Session:AllowSes
 demo). A shared token for several operators is not recommended: `acknowledgedBy` and rate limits are keyed on the
 token's issuer and subject.
 
+## Control chart
+
+After sign-in, the **Control chart** panel sits above the alerts list.
+
+- **Selection**: device and characteristic lists come from `GET /api/v1/devices`. The first device and its first
+  characteristic are selected initially.
+- **Data**: `GET /api/v1/devices/{device}/characteristics/{characteristic}/chart` with the latest 100 points. The
+  response is validated before it is drawn.
+- **Drawing**: an SVG with an individuals panel (center line, UCL, LCL, dotted ±1σ and ±2σ lines) and a moving-range
+  panel (UCL). Points that hit a Western Electric rule are marked in red; hovering a point shows its time, value and
+  rules. A status badge shows in control, out of control or baseline pending.
+- **Refresh**: every 15 seconds while the page is visible, or with the **Refresh** button.
+- **States**: loading, no devices, no measurements yet, and errors are shown as text. A 401 returns to sign-in.
+
 ## Alerts
 
 - **List**: `GET /api/v1/alerts`, default `state=Open`, `limit=100`, newest first. Filters: state (Open,
