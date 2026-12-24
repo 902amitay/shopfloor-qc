@@ -451,3 +451,13 @@ describe('alerts table layout', () => {
     expect(button?.closest('td')?.classList.contains('col-action')).toBe(true)
   })
 })
+
+describe('formatValue', () => {
+  it('rounds floating-point noise to at most 4 decimals without trailing zeros', async () => {
+    const { formatValue } = await import('./alertsView')
+    expect(formatValue(25.060000000000002)).toBe('25.06')
+    expect(formatValue(25.1)).toBe('25.1')
+    expect(formatValue(25)).toBe('25')
+    expect(formatValue(25.123456)).toBe('25.1235')
+  })
+})
