@@ -36,7 +36,7 @@ Week numbers are relative to the start of the MVP. Each milestone maps to a GitH
 ### M3 - Web API + dashboard
 - [ ] ASP.NET Core Web API (characteristics, limits, measurements, violations; OpenAPI) + SignalR live stream (#12: read-only API, chart state, /health, OpenAPI, problem details, network exposure guard done; SignalR open)
 - [ ] Control chart component (X-bar/R) with rule-violation markers (#13: a live individuals and moving-range chart with center line, UCL, LCL and rule-violation markers is in the dashboard; an X-bar/R chart is not implemented)
-- [ ] Capability table from live data
+- [x] Capability table from live data (`GET /api/v1/capability`: Cp/Cpk from the most recent stored measurements for characteristics with specification limits configured in `Capability:Specifications`)
 - [ ] Device status view
 - [ ] Richer dashboard: control-chart history with time-range and device/line filters, drill-down to readings
 - [ ] Dashboard violations panel with live updates

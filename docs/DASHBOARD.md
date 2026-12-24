@@ -35,6 +35,12 @@ After sign-in, the **Control chart** panel sits above the alerts list.
 - **Refresh**: every 15 seconds while the page is visible, or with the **Refresh** button.
 - **States**: loading, no devices, no measurements yet, and errors are shown as text. A 401 returns to sign-in.
 
+## Process capability
+
+Below the alerts list, the **Process capability** panel reads `GET /api/v1/capability` and shows live Cp and Cpk per
+characteristic with configured specification limits, with sample count, mean, sigma and status. If no specification
+limits are configured, the panel says so. It refreshes every 30 seconds. Nothing is shown before sign-in.
+
 ## Alerts
 
 - **List**: `GET /api/v1/alerts`, default `state=Open`, `limit=100`, newest first. Filters: state (Open,
