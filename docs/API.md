@@ -15,6 +15,7 @@ header or, when token-exchange login is enabled, an HttpOnly session cookie (see
 | GET | `/api/v1/devices/{device}/characteristics` | - | Characteristics with measurement count and last timestamp; 404 for an unknown device |
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/measurements` | `from`, `to` (ISO 8601; `from` inclusive, `to` exclusive), `limit` (1-5000, default 500) | Most recent measurements in the window, oldest first |
 | GET | `/api/v1/devices/{device}/characteristics/{characteristic}/chart` | same, `limit` default 200 | Individuals chart: limits (`frozen` from the gateway, else `provisional` from the oldest `Api:BaselineSize` points), points with moving range and Western Electric rule hits, status `in-control` / `out-of-control` / `baseline-pending` |
+| GET | `/api/v1/capability` | - | Cp/Cpk, mean, sample sigma, sample count and status per characteristic that has specification limits configured in `Capability:Specifications`; empty list when none are configured |
 | GET | `/api/v1/violations` | `device`, `characteristic` (requires `device`), `from`, `to`, `limit` (1-1000, default 100) | Stored rule violations, newest first |
 | GET | `/api/v1/alerts` | `state` (`Open` or `Acknowledged`), `device`, `from`, `to`, `limit` (1-1000, default 100) | Alerts raised from rule violations, newest first. `severity` is High for Western Electric rule 1 and Medium for rules 2-4 (a product choice, configurable later with #10) |
 | POST | `/api/v1/alerts/{id}/acknowledge` | JSON body `{ "note": "..." }` (`note` optional, max 500 characters counted as UTF-16 code units (the same measure as .NET `string.Length`); tab, CR and LF are allowed; other control characters and bidirectional overrides are rejected) | Acknowledge an alert (`QualityEngineer` or `Admin`). Idempotent: a second acknowledgement returns 200 with the original acknowledger, time and note. `acknowledgedBy` is the token's JWT `iss` and `sub` claims (`issuer|subject`), never a field on the body and never `nameid` or a mapped NameIdentifier; a missing `sub` or `iss` is already 401 at authentication (the endpoint still returns 400 if those claims cannot be read). 400 if that value is longer than 512 characters. `acknowledgedAt` is stored at microsecond precision. 400 if the note is too long or contains a disallowed character, 404 if the id is unknown, 409 on a concurrent update |
@@ -198,3 +199,17 @@ Host header outside `AllowedHosts` gets 400 problem details.
 
 Not yet included: SignalR live stream (rest of #12), OIDC sign-in (#20 follow-up), CORS allow-list, API CSP/HSTS (#21),
 forwarded-header handling for a trusted reverse proxy. The dashboard already sends a CSP; this change does not alter it.
+
+
+## Capability configuration
+
+Specification limits are engineering requirements, so they are configured, not stored as measurements. Section `Capability`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Capability:SampleSize` | 500 | Most recent measurements per characteristic used for the sample mean and sample standard deviation (2-5000) |
+| `Capability:Specifications` | empty | List of `{ Device, Characteristic, Lsl, Usl }`. Names follow the device/characteristic name rule; USL must be greater than LSL; each pair may appear once. Invalid entries fail start-up |
+
+Cp = (USL - LSL) / (6 sigma) and Cpk = min(USL - mean, mean - LSL) / (3 sigma), computed by `ShopFloorQc.Spc.Capability`.
+Status: `capable` (Cpk >= 1.33), `marginal` (1.00 <= Cpk < 1.33), `incapable` (Cpk < 1.00), `insufficient-data` (fewer than two measurements or zero variation).
+The compose stack configures demo limits 24.80-25.20 for `sim-01` HR1-HR4.

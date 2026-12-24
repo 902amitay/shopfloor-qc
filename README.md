@@ -39,13 +39,14 @@ The control chart shows the latest measurements of one device and characteristic
 moving-range charts, with the center line, control limits and rule-violation markers. The device and characteristic
 can be selected, and the chart refreshes every 15 seconds. The alerts list shows rule violations raised by the
 gateway from simulated device readings, with filters by state, device and time range, and an acknowledge action for
-the QualityEngineer and Admin roles. The capability table below it still renders demo data.
+the QualityEngineer and Admin roles. The process capability table below it shows live Cp and Cpk for each
+characteristic that has specification limits configured in the API, computed from the most recent stored measurements.
 
 ![ShopFloor QC control chart for sim-01 HR1 with individuals and moving-range panels](docs/images/dashboard-control-chart.png)
 
 Before signing in, the dashboard asks for a short-lived access token:
 
-![ShopFloor QC dashboard sign-in screen with the capability table](docs/images/dashboard-signin.png)
+![ShopFloor QC dashboard sign-in screen](docs/images/dashboard-signin.png)
 
 > [!NOTE]
 > ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design.
@@ -101,8 +102,9 @@ and flags out-of-control signals while the parts are still being made, without w
 **Dashboard** (`dashboard/`)
 - React 19 + Vite + TypeScript. Sign in with a short-lived token (same-origin HttpOnly session cookie, nothing in web
   storage), list alerts from the API with filters, acknowledge them with an optional note (`QualityEngineer` or
-  `Admin` only), and draw a live individuals and moving-range control chart with control limits and rule-violation
-  markers for a selected device and characteristic. The capability table still renders demo data
+  `Admin` only), draw a live individuals and moving-range control chart with control limits and rule-violation
+  markers for a selected device and characteristic, and show a live Cp/Cpk capability table for characteristics with
+  configured specification limits.
   ([docs/DASHBOARD.md](docs/DASHBOARD.md)).
 
 ## Architecture
