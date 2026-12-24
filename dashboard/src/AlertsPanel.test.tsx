@@ -436,3 +436,18 @@ describe('safe rendering', () => {
     expect(document.body.querySelector('script, img')).toBeNull()
   })
 })
+
+describe('alerts table layout', () => {
+  it('keeps rule names and the acknowledge button in non-wrapping cells inside a scrollable region', async () => {
+    await renderPanel('QualityEngineer', fakeApi([sampleAlert({ rule: 4, ruleName: 'Rule4EightOnOneSide' })]))
+    const region = screen.getByRole('region', { name: 'Alerts table' })
+    const table = within(region).getByRole('table')
+    expect(table.className).toBe('alerts')
+    const row = within(table).getByTestId('alert-1')
+    const ruleCell = within(row).getByText('4 – Rule4EightOnOneSide')
+    expect(ruleCell.classList.contains('col-rule')).toBe(true)
+    const button = ackButton(1)
+    expect(button).not.toBeNull()
+    expect(button?.closest('td')?.classList.contains('col-action')).toBe(true)
+  })
+})
