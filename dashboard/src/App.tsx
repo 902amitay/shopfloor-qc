@@ -96,6 +96,7 @@ export default function App({ characteristics = demoCharacteristics, auth, pollI
 
       <h2>Capability (demo data)</h2>
       <p className="note">Demo data. Live gateway data arrives in a later milestone.</p>
+      <div className="table-scroll" role="region" aria-label="Capability table" tabIndex={0}>
       <table>
         <thead>
           <tr>
@@ -124,6 +125,7 @@ export default function App({ characteristics = demoCharacteristics, auth, pollI
           })}
         </tbody>
       </table>
+      </div>
     </main>
   )
 }

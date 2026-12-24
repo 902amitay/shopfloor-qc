@@ -64,3 +64,14 @@ export function describeSignInFailure(error: unknown): string {
   }
   return 'The server could not be reached.'
 }
+
+/**
+ * Display value for the alerts table: at most 4 decimal places, without trailing zeros, so floating-point
+ * noise such as 25.060000000000002 does not widen the column. The stored value is unchanged.
+ */
+export function formatValue(value: number): string {
+  if (!Number.isFinite(value)) {
+    return String(value)
+  }
+  return String(Number(value.toFixed(4)))
+}
