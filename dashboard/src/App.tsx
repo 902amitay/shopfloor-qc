@@ -5,6 +5,8 @@ import { createAuthClient, type SessionInfo } from './auth'
 import { createAlertsApi } from './alertsApi'
 import AlertsPanel from './AlertsPanel'
 import SignIn from './SignIn'
+import ChartPanel from './ChartPanel'
+import { createChartApi } from './chartApi'
 
 type AuthClient = ReturnType<typeof createAuthClient>
 
@@ -31,6 +33,7 @@ function fromSession(session: SessionInfo): SessionState {
 export default function App({ characteristics = demoCharacteristics, auth, pollIntervalMs }: AppProps) {
   const client = useMemo(() => auth ?? createAuthClient(), [auth])
   const alertsApi = useMemo(() => createAlertsApi(client.apiFetch), [client])
+  const chartApi = useMemo(() => createChartApi(client.apiFetch), [client])
   const [session, setSession] = useState<SessionState>({ status: 'loading' })
   const [signOutError, setSignOutError] = useState<string | null>(null)
 
@@ -90,6 +93,7 @@ export default function App({ characteristics = demoCharacteristics, auth, pollI
             <button type="button" onClick={() => void signOut()}>Sign out</button>
           </p>
           {signOutError ? <p role="alert" className="error">{signOutError}</p> : null}
+          <ChartPanel api={chartApi} onUnauthorized={expired} />
           <AlertsPanel api={alertsApi} role={session.role} onUnauthorized={expired} pollIntervalMs={pollIntervalMs} />
         </>
       ) : null}

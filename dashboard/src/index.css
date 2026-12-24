@@ -46,3 +46,41 @@ table.alerts .ack-note { overflow-wrap: anywhere; }
   .panel { padding: 8px 10px 12px; }
   th, td { padding: 6px 8px; }
 }
+
+/* Control chart */
+.chart-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.chart-header h2 { margin-right: auto; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.85em; font-weight: 600; border: 1px solid transparent; }
+.badge-in-control { color: #1a7f37; background: #dafbe1; border-color: #aceebb; }
+.badge-out-of-control { color: #cf222e; background: #ffebe9; border-color: #ffcecb; }
+.badge-baseline-pending { color: #57606a; background: #f6f8fa; border-color: #d0d7de; }
+.control-chart { display: block; width: 100%; height: auto; margin-top: 12px; background: #fff; font-size: 12px; }
+.chart-panel-title { font-weight: 600; fill: #1d2433; font-size: 13px; }
+.chart-grid { stroke: #eaeef2; stroke-width: 1; }
+.chart-axis { stroke: #8c959f; stroke-width: 1; }
+.chart-axis-label { fill: #57606a; font-size: 11px; }
+.chart-axis-title { fill: #57606a; font-size: 11px; }
+.chart-series { fill: none; stroke: #0969da; stroke-width: 1.6; }
+.chart-point { fill: #0969da; }
+.chart-panel-mr .chart-series { stroke: #57606a; }
+.chart-panel-mr .chart-point { fill: #57606a; }
+.chart-center { stroke: #1a7f37; stroke-width: 1.4; }
+.chart-limit { stroke: #cf222e; stroke-width: 1.4; stroke-dasharray: 6 4; }
+.chart-sigma { stroke: #d0d7de; stroke-width: 1; stroke-dasharray: 2 3; }
+.chart-center-label { fill: #1a7f37; font-size: 11px; font-weight: 600; }
+.chart-limit-label { fill: #cf222e; font-size: 11px; font-weight: 600; }
+.chart-violation circle { fill: #cf222e; stroke: #fff; stroke-width: 1.5; }
+.chart-violation-label { fill: #cf222e; font-size: 10px; font-weight: 700; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; padding: 0; margin: 8px 0; font-size: 0.85em; color: #57606a; }
+.chart-legend li { display: flex; align-items: center; gap: 6px; }
+.key { display: inline-block; width: 22px; height: 0; border-top: 2px solid; }
+.key-series { border-color: #0969da; }
+.key-violation { width: 10px; height: 10px; border: 0; border-radius: 50%; background: #cf222e; }
+.key-center { border-color: #1a7f37; }
+.key-limit { border-color: #cf222e; border-top-style: dashed; }
+.key-sigma { border-color: #afb8c1; border-top-style: dotted; }
+.chart-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 8px 0; }
+.chart-stats div { display: flex; flex-direction: column; }
+.chart-stats dt { font-size: 0.8em; color: #57606a; }
+.chart-stats dd { margin: 0; font-weight: 600; }
+.chart-rules { margin-top: 4px; }
