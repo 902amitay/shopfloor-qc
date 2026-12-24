@@ -28,6 +28,20 @@ measuring stations, a **.NET SPC library** evaluates every reading against froze
 Electric rules, **PostgreSQL** stores measurements, limits and rule violations, and an **ASP.NET Core Web API** serves
 chart state to a **React dashboard**.
 
+## Dashboard
+
+The dashboard after signing in, running against the local docker-compose stack (simulator, gateway, PostgreSQL, API):
+
+![ShopFloor QC dashboard: the alerts list with live alerts raised by the simulator, filters, and the capability table](docs/images/dashboard-alerts.png)
+
+The alerts list shows rule violations raised by the gateway from simulated device readings, with filters by state,
+device and time range, and an acknowledge action for the QualityEngineer and Admin roles. The capability table below
+it still renders demo data; live chart data and control charts in the dashboard are on the [roadmap](#roadmap).
+
+Before signing in, the dashboard asks for a short-lived access token:
+
+![ShopFloor QC dashboard sign-in screen with the capability table](docs/images/dashboard-signin.png)
+
 > [!NOTE]
 > ShopFloor QC is pre-release (0.x) and under active development toward its MVP. The gateway is read-only by design.
 > The Web API requires JWT credentials (Bearer or, when token-exchange login is enabled, an HttpOnly session cookie) with role policies ([#20](https://github.com/902amitay/shopfloor-qc/issues/20))
