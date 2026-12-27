@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Optional per-characteristic engineering-unit plausibility bounds in the Modbus gateway, with a separate dropped-value metric and rate-limited warnings (#22).
+
 ## [0.1.0] - 2026-12-24
 
 First release of ShopFloor QC. It is a pre-release (0.x) on the way to the MVP, not a stable 1.0: APIs and

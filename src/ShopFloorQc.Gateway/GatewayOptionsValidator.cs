@@ -104,6 +104,13 @@ public sealed class GatewayOptionsValidator : IValidateOptions<GatewayOptions>
                 failures.Add($"{mapPath}: Scale must be finite and non-zero, Offset must be finite.");
             }
 
+            if ((map.Min is double min && !double.IsFinite(min))
+                || (map.Max is double max && !double.IsFinite(max))
+                || (map.Min is double lower && map.Max is double upper && lower >= upper))
+            {
+                failures.Add($"{mapPath}: Min and Max must be finite when set, and Min must be less than Max.");
+            }
+
             if (!Enum.IsDefined(map.Area) || !Enum.IsDefined(map.DataType))
             {
                 failures.Add($"{mapPath}: unknown Area or DataType.");

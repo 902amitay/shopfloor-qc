@@ -312,7 +312,7 @@ separator), or user-secrets. Never commit connection strings or real plant addre
 | `Gateway:Devices:N:PollIntervalMs` | `1000` | Polling interval |
 | `Gateway:Devices:N:MaxBackoffMs` | `30000` | Upper bound of the reconnect backoff |
 | `Gateway:Devices:N:TimeoutMs` | `2000` | Connect and read timeout |
-| `Gateway:Devices:N:Registers` | - | Register map (`Characteristic`, `Area`, `Address`, `DataType`, `Scale`, `Offset`) |
+| `Gateway:Devices:N:Registers` | - | Register map (`Characteristic`, `Area`, `Address`, `DataType`, `Scale`, `Offset`, optional `Min` and `Max`) |
 | `Gateway:Devices:N:UpdateCounterAddress` | unset | Device update counter used to skip stale readings |
 | `Gateway:SpcBaselineSize` | `25` | Readings per characteristic used to freeze limits |
 | `Gateway:ChannelCapacity` | `10000` | Bounded channel size |
@@ -333,6 +333,8 @@ Example device with a register map:
 ```
 
 Override per environment, e.g. `Gateway__Devices__0__Host=10.0.0.15`.
+
+Optional `Min` and `Max` are inclusive plausibility bounds in engineering units after scaling and offset. Either bound may be omitted; if both are set, `Min` must be less than `Max`. Finite out-of-range values are dropped before SPC and counted by `shopfloorqc.gateway.measurements.implausible`. Warnings are limited to once per minute per characteristic.
 
 **Storage** (section `Storage`, both hosts)
 
