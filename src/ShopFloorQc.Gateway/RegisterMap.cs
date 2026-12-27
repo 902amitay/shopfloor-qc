@@ -61,6 +61,17 @@ public sealed class RegisterMapOptions
     /// <summary>Engineering value = raw * Scale + Offset.</summary>
     public double Offset { get; set; }
 
+    /// <summary>Optional inclusive lower plausibility bound in engineering units.</summary>
+    public double? Min { get; set; }
+
+    /// <summary>Optional inclusive upper plausibility bound in engineering units.</summary>
+    public double? Max { get; set; }
+
+    /// <summary>Whether a finite engineering value is within the configured bounds.</summary>
+    public bool IsPlausible(double value) => double.IsFinite(value)
+        && (Min is null || value >= Min.Value)
+        && (Max is null || value <= Max.Value);
+
     /// <summary>Number of registers occupied by the value.</summary>
     public int Width => DataType == RegisterDataType.Float32 ? 2 : 1;
 }

@@ -7,6 +7,38 @@ namespace ShopFloorQc.Gateway.IntegrationTests;
 /// <summary>#2 register maps and #3 input registers (FC04) over real loopback Modbus TCP.</summary>
 public class RegisterMapSimulatorTests
 {
+    [Fact]
+    public async Task Plausibility_DropsOnlyOutOfRangeEngineeringValues_AndRecovers()
+    {
+        await using var sim = SimulatedDevice.StartOnFreeLoopbackPort();
+        var device = Device(sim);
+        device.Registers.Add(new RegisterMapOptions
+        {
+            Characteristic = "temperature", Area = RegisterArea.Input, Address = 0,
+            Scale = 0.1, Offset = 1, Min = 1, Max = 10,
+        });
+        device.Registers.Add(Map("unbounded", RegisterArea.Input, 1, RegisterDataType.Int16));
+        sim.SetRaw(SimulatedArea.Input, 0, 100); // 11 degrees, outside bounds
+        sim.SetRaw(SimulatedArea.Input, 1, 100);
+        var channel = new MeasurementChannel(100);
+        using var reader = TestReaders.WithoutWallClockTimeout(device);
+        var poller = new DevicePoller(device, reader, channel.Writer, TimeProvider.System, NullLogger.Instance);
+        using var cts = HangGuard.CreateTokenSource();
+        Assert.True(await poller.PollOnceAsync(cts.Token));
+        Assert.True(channel.Reader.TryRead(out var unbounded));
+        Assert.Equal("unbounded", unbounded.Characteristic);
+        Assert.False(channel.Reader.TryRead(out _));
+        Assert.Equal(1, poller.ImplausibleValues);
+
+        sim.SetRaw(SimulatedArea.Input, 0, 90); // inclusive upper boundary
+        Assert.True(await poller.PollOnceAsync(cts.Token));
+        Assert.True(channel.Reader.TryRead(out var temperature));
+        Assert.Equal("temperature", temperature.Characteristic);
+        Assert.Equal(10, temperature.Value, 8);
+        Assert.True(channel.Reader.TryRead(out _));
+        Assert.Equal(1, poller.ImplausibleValues);
+    }
+
     private static RegisterMapOptions Map(string name, RegisterArea area, int address, RegisterDataType type, double scale = 1, double offset = 0)
         => new() { Characteristic = name, Area = area, Address = address, DataType = type, Scale = scale, Offset = offset };
 

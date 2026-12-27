@@ -24,6 +24,7 @@ public sealed partial class DevicePoller
     private readonly DeviceStatus _status;
     private readonly ReadPlan _plan;
     private readonly KeyValuePair<string, object?> _deviceTag;
+    private readonly Dictionary<string, long> _lastPlausibilityLog = new(StringComparer.Ordinal);
     private ushort? _lastCounter;
     private int _consecutiveStale;
 
@@ -56,6 +57,9 @@ public sealed partial class DevicePoller
 
     /// <summary>Measurements dropped because they decoded to NaN or infinity.</summary>
     public long InvalidValues { get; private set; }
+
+    /// <summary>Finite measurements dropped outside configured plausibility bounds.</summary>
+    public long ImplausibleValues { get; private set; }
 
     /// <summary>Run until cancelled. Read failures are logged and retried with exponential backoff.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -157,6 +161,21 @@ public sealed partial class DevicePoller
                 continue;
             }
 
+            if (!map.IsPlausible(value))
+            {
+                ImplausibleValues++;
+                GatewayTelemetry.ImplausibleValues.Add(1, _deviceTag);
+                var now = _time.GetTimestamp();
+                if (!_lastPlausibilityLog.TryGetValue(map.Characteristic, out var last)
+                    || _time.GetElapsedTime(last, now) >= TimeSpan.FromMinutes(1))
+                {
+                    _lastPlausibilityLog[map.Characteristic] = now;
+                    LogImplausibleValue(_logger, _device.Name, map.Characteristic, value);
+                }
+
+                continue;
+            }
+
             await _writer.WriteAsync(new Measurement(_device.Name, map.Characteristic, map.Area, map.Address, value, timestamp), cancellationToken).ConfigureAwait(false);
         }
 
@@ -219,4 +238,7 @@ public sealed partial class DevicePoller
 
     [LoggerMessage(EventId = 1005, Level = LogLevel.Debug, Message = "Device {Device} characteristic {Characteristic} decoded to NaN/infinity; value dropped")]
     private static partial void LogInvalidValue(ILogger logger, string device, string characteristic);
+
+    [LoggerMessage(EventId = 1006, Level = LogLevel.Warning, Message = "Device {Device} characteristic {Characteristic} value {Value} is outside its configured plausibility bounds; value dropped")]
+    private static partial void LogImplausibleValue(ILogger logger, string device, string characteristic, double value);
 }
