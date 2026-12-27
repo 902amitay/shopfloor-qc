@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ShopFloorQc.LoadTest</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ShopFloorQc.Gateway/ShopFloorQc.Gateway.csproj" />
+    <ProjectReference Include="../ModbusSimulator/ModbusSimulator.csproj" />
+  </ItemGroup>
+</Project>
